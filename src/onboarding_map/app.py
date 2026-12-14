@@ -249,8 +249,9 @@ def render_relation_graph(m: LoadedMap) -> None:
     if dot is None:
         return
     st.subheader("模組關係")
-    st.caption("箭頭從一個模組指向它關聯的模組：虛線 🟡 推論、實線 ✅ 已確認，⛔ 已標記錯誤的關係不畫。"
-               "滑鼠移到箭頭上看理由，點模組跳到它的說明。")
+    # Arrows follow the direction the map records a relation, which may run against the data flow (#31).
+    st.caption("箭頭從一個模組指向地圖說它有關聯的模組，方向不一定是資料流向，要看理由："
+               "滑鼠移到箭頭上看理由。虛線 🟡 推論、實線 ✅ 已確認，⛔ 已標記錯誤的關係不畫。點模組跳到它的說明。")
     st.graphviz_chart(dot)
 
 

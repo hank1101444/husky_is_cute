@@ -587,3 +587,11 @@ def test_no_relation_graph_without_modules(app_env, snap, good_draft):
     at = run_app()
     assert not at.exception
     assert _graphs(at) == []
+
+
+def test_relation_graph_caption_says_arrows_are_not_always_data_flow(seeded_flagged):
+    # Review of #31 (ChingChingKao): arrows follow the direction Claude wrote a relation, which on a
+    # real repo may run against the data flow, so the caption must not promise data flow.
+    at = run_app("alice")
+    caption = next(c.value for c in at.main.caption if "箭頭" in c.value)
+    assert "不一定是資料流向" in caption
