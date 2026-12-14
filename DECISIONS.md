@@ -134,3 +134,15 @@ Not changing: module names. Claude takes them from the repository and each modul
 **Why:** Both participants found the modules, a file and a module relation from the map (T1–T3), but locating a design reason took longer (Session 2 did not see where it was written; Session 1 did not know which of several source links to open). Session 2 first read 🟡 as "something is wrong" and could not tell whether 「無紀錄的理由」 meant the AI or the developers lacked the reason; Alice's guide explains 🟡 / ✅ but not that phrase (only Bob's guide does). Ratings 4/5 and 3/5.
 **Alternative rejected:** Changing the guide text before CP2: small, but the merge day plan adds nothing new on the day, and one participant was affected.
 **Led by:** all four (hank1101444, ChingChingKao, ShenChiaoXiuan, TiffanyChen-tc) agreed to the proposal as written. Drafted by Claude Code from the session records; merged as a draft in PR #27 and confirmed afterwards.
+
+## 2026-12-14 — Login with accounts; new members join by invite code
+**What:** Replace the sidebar role switch with login; the role comes from the account. The first account, created on the first run, is an existing member. Everyone else joins with a one-time invite code that an existing member creates, choosing the new account's role. Questions and answers record who wrote them. To keep two people working together smoothly: a page reload keeps the login (a token in the URL, valid 7 days, ended by 登出) and the selected map (`?map=`), and Q&A re-reads the database every 3 seconds.
+**Why:** With the role switch, a new member could pick 「既有成員」 and confirm, edit or flag AI claims, which bypasses the review gate ("Map language and review gate"). Q&A also did not show who asked or answered.
+**Alternative rejected:** (B) Existing members create every account: new members cannot join on their own. (C) Choose the role at sign-up: the same hole as the role switch. Keeping the login in a cookie: Streamlit cannot set cookies without a third-party component.
+**Led by:** ChingChingKao. Implemented with Claude Code (`docs/prompt_log.md`).
+
+## 2026-12-14 — Code steward handoff: hank1101444 → ShenChiaoHsuan
+**What:** ShenChiaoHsuan is the code steward from today, taking over from hank1101444. The first action as steward is reviewing ChingChingKao's PR "feat: log in with accounts; new members join by invite code" (branch `feat/login-invite`).
+**Why:** We rotate the steward role so every member serves as steward at least twice by CP3 (individual minimum). ShenChiaoHsuan and ChingChingKao have one each so far, and ChingChingKao wrote this PR, so cannot approve it.
+**Alternative rejected:** hank1101444 staying steward, which would leave ShenChiaoHsuan one short of the CP3 minimum.
+**Led by:** hank1101444 (outgoing steward)
