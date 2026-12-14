@@ -24,6 +24,7 @@ from onboarding_map.store import LoadedMap, Store
 
 ROLE_BOB = "既有成員"
 ROLE_ALICE = "新成員"
+DEMO_TAG = "（示範）"  # issue #24: marks sample maps in the sidebar selector
 ROLE_OF_ACCOUNT = {"member": ROLE_BOB, "newcomer": ROLE_ALICE}
 USER_KEY = "user"
 TOKEN_KEY = "session-token"  # this browser session's login token (also in the login cookie)
@@ -37,12 +38,15 @@ ROLE_GUIDE = {
     ROLE_BOB: (
         "**你是既有成員**：AI 先畫好了這份地圖，請逐條檢查。點「來源」看 AI 的根據 → 對的按 **確認**、"
         "不準確的按 **修改** 改寫、錯的按 **標記錯誤**（新成員就看不到這條）。"
-        "「無紀錄的理由」表示 repo 裡沒有寫原因；如果你知道，按修改把原因寫進去。"
+        "「無紀錄的理由」表示 AI 在它讀到的資料裡沒找到寫下的原因（可能真的沒寫，也可能漏看）；"
+        "如果你知道，按修改把原因寫進去。"
         "新成員的提問會出現在「待回答的問題」。"
     ),
     ROLE_ALICE: (
         "**你是新成員**：這是這個專案的導覽地圖，先照「從這裡開始」的順序讀。"
-        "🟡 推論＝AI 推測、還沒人確認；✅ 已確認＝既有成員檢查過。每條都可以點「來源」看原始資料。"
+        "🟡 推論＝AI 推測、還沒人確認，不是警告；✅ 已確認＝既有成員檢查過。每條都可以點「來源」看原始資料。"
+        "看到「無紀錄的理由」，表示 AI 在它讀到的 repo 資料裡沒找到寫下的原因；它只讀最近的 PR、issue 和 commit，"
+        "也可能漏看，所以不代表原因一定不存在。可以在問答框請既有成員補上或確認。"
         "看不懂的地方，在該模組底下的問答框提問，既有成員回答後會留在地圖上。"
     ),
 }
@@ -535,7 +539,10 @@ def main() -> None:
     elif "map_id" not in st.session_state and str(st.query_params.get(MAP_PARAM, "")).isdigit():
         st.session_state["map_id"] = int(st.query_params[MAP_PARAM])  # page reload: restore from the URL
     if maps:
-        labels = {mid: f"#{mid} · {url} · {created[:16].replace('T', ' ')}" for mid, url, created in maps}
+        demo_ids = store.demo_map_ids()
+        # The tag goes first: the sidebar cuts long labels off at the end, which hid it there.
+        labels = {mid: (DEMO_TAG if mid in demo_ids else "") + f"#{mid} · {url} · {created[:16].replace('T', ' ')}"
+                  for mid, url, created in maps}
         if st.session_state.get("map_id") not in labels:
             st.session_state["map_id"] = maps[0][0]
         map_id = st.sidebar.selectbox("地圖", list(labels), format_func=labels.get, key="map_id")
