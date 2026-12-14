@@ -164,3 +164,9 @@ Not changing: module names. Claude takes them from the repository and each modul
 **Why:** We rotate the steward role so every member serves as steward at least twice by CP3. With PR #31 reviewed, ChingChingKao has completed a second term. ShenChiaoHsuan wrote PR #32, so cannot approve it.
 **Alternative rejected:** ChingChingKao staying steward and reviewing PR #32.
 **Led by:** ChingChingKao (outgoing steward). Requested by ShenChiaoHsuan; drafted by Claude Code.
+
+## 2026-12-14 — Code steward handoff: TiffanyChen-tc → hank1101444
+**What:** hank1101444 is the code steward from today, taking over from TiffanyChen-tc. The first action as steward is reviewing TiffanyChen-tc's PR #33 "feat: explain 「無紀錄的理由」 and 🟡 to new members; mark demo maps (#24)" (branch `feat/newcomer-guide-demo-label`).
+**Why:** TiffanyChen-tc wrote PR #33, so cannot approve it. Every member has now served as steward at least twice.
+**Alternative rejected:** TiffanyChen-tc staying steward, which would leave nobody able to approve PR #33.
+**Led by:** TiffanyChen-tc (outgoing steward)
