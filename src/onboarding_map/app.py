@@ -205,6 +205,56 @@ def page_index_html(m: LoadedMap) -> str:
     )
 
 
+def _dot_string(text: str) -> str:
+    """A DOT double-quoted string: backslashes and quotes escaped, line breaks flattened."""
+    return '"' + " ".join(text.replace("\\", "\\\\").replace('"', '\\"').splitlines()) + '"'
+
+
+def relation_graph_dot(m: LoadedMap) -> str | None:
+    """DOT source for the module relation graph, or None when the map has no modules.
+
+    Nodes are the map's modules and link to their anchors. Each arrow is one DraftRelation, from the
+    module to its target_module_id; its tooltip is the relation claim's current text. Relations whose
+    claim is ⛔ flagged, whose target is not a module of this map, or that point at their own module
+    are not drawn. 🟡 inferred arrows are dashed, ✅ verified ones solid.
+    """
+    modules = m.draft.modules
+    if not modules:
+        return None
+    node = {mod.id: f"m{i}" for i, mod in enumerate(modules, start=1)}
+    lines = [
+        "digraph {",
+        '  graph [rankdir=LR, bgcolor="transparent"];',
+        '  node [shape=box, style="rounded,filled", fillcolor="#f0f2f6", color="#808495", fontcolor="#262730"];',
+        '  edge [color="#808495"];',
+    ]
+    for mod, label, anchor in zip(modules, module_index_labels(modules), module_anchors(m)):
+        lines.append(f"  {node[mod.id]} [label={_dot_string(label)}, URL={_dot_string('#' + anchor)}, "
+                     f'target="_self", tooltip={_dot_string(f"跳到「{label}」")}];')
+    for mod in modules:
+        # The mapper writes one relation claim per DraftRelation, in order (store reads them back by rowid).
+        claims = [c for c in m.claims if c.kind == "relation" and c.module_id == mod.id]
+        for rel, claim in zip(mod.relations, claims):
+            target = rel.target_module_id
+            if claim.status == "flagged" or target not in node or target == mod.id:
+                continue
+            style = "solid" if claim.status == "verified" else "dashed"
+            lines.append(f"  {node[mod.id]} -> {node[target]} [style={style}, tooltip={_dot_string(claim.text)}];")
+    lines.append("}")
+    return "\n".join(lines)
+
+
+def render_relation_graph(m: LoadedMap) -> None:
+    dot = relation_graph_dot(m)
+    if dot is None:
+        return
+    st.subheader("模組關係")
+    # Arrows follow the direction the map records a relation, which may run against the data flow (#31).
+    st.caption("箭頭從一個模組指向地圖說它有關聯的模組，方向不一定是資料流向，要看理由："
+               "滑鼠移到箭頭上看理由。虛線 🟡 推論、實線 ✅ 已確認，⛔ 已標記錯誤的關係不畫。點模組跳到它的說明。")
+    st.graphviz_chart(dot)
+
+
 def render_reading_order(store: Store, m: LoadedMap, role: str) -> None:
     st.subheader("從這裡開始", anchor=READING_ANCHOR)
     reading = visible([c for c in m.claims if c.kind == "reading"], role)
@@ -515,6 +565,7 @@ def main() -> None:
     if role == ROLE_BOB:
         render_bob_extras(store, m)
     render_reading_order(store, m, role)
+    render_relation_graph(m)
     st.subheader("模組", anchor=MODULES_ANCHOR)
     if not m.draft.modules:
         st.markdown("（沒有模組）")
