@@ -158,3 +158,9 @@ Not changing: module names. Claude takes them from the repository and each modul
 **Why:** We rotate the steward role so every member serves as steward at least twice by CP3 (individual minimum). ChingChingKao has one term so far; hank1101444, ShenChiaoHsuan and TiffanyChen-tc have two each. hank1101444 wrote this PR, so cannot approve it.
 **Alternative rejected:** ShenChiaoHsuan staying steward and reviewing this PR, which would leave ChingChingKao one short of the CP3 minimum.
 **Led by:** ShenChiaoHsuan (outgoing steward). Proposed by hank1101444; drafted by Claude Code.
+
+## 2026-12-14 — Code steward handoff: ChingChingKao → TiffanyChen-tc
+**What:** TiffanyChen-tc is the code steward from today, taking over from ChingChingKao. The first action as steward is reviewing ShenChiaoHsuan's PR #32 "fix: make the prompt use reasons recorded in DECISIONS.md (#22)" (branch `fix/decisions-reasons-22`).
+**Why:** We rotate the steward role so every member serves as steward at least twice by CP3. With PR #31 reviewed, ChingChingKao has completed a second term. ShenChiaoHsuan wrote PR #32, so cannot approve it.
+**Alternative rejected:** ChingChingKao staying steward and reviewing PR #32.
+**Led by:** ChingChingKao (outgoing steward). Requested by ShenChiaoHsuan; drafted by Claude Code.
