@@ -602,8 +602,17 @@ def test_relation_graph_caption_says_arrows_are_not_always_data_flow(seeded_flag
 def test_alice_guide_explains_no_recorded_reason(app_env):
     guide = " ".join(i.value for i in run_app("alice").info)
     assert "無紀錄的理由" in guide
-    assert "repo 裡沒有寫下" in guide and "不是 AI 不知道" in guide
-    assert "問答框" in guide
+    assert "沒找到" in guide and "問答框" in guide
+    # Review of #33: the fetcher reads only recent PRs / issues / commits and #22 showed the AI can miss a
+    # written reason, so the guide must not promise the reason is truly absent.
+    assert "不代表" in guide
+    assert "不是 AI 不知道" not in guide
+
+
+def test_bob_guide_does_not_promise_reason_is_absent(app_env):
+    guide = " ".join(i.value for i in run_app("bob").info)
+    assert "無紀錄的理由" in guide and "沒找到" in guide
+    assert "表示 repo 裡沒有寫原因" not in guide
 
 
 def test_alice_guide_says_yellow_is_not_a_warning(app_env):
