@@ -7,14 +7,21 @@ import pytest
 from streamlit.testing.v1 import AppTest
 
 from onboarding_map.mapper import MapperError, validate
+from onboarding_map.models import User
 from onboarding_map.store import Store
 
 APP = str(Path(__file__).resolve().parents[1] / "src" / "onboarding_map" / "app.py")
 FLAGGED_TEXT = "負責接收輸入並呼叫 b。"
 
 
-def run_app() -> AppTest:
-    return AppTest.from_file(APP, default_timeout=60).run()
+ACCOUNTS = {"bob": "member", "alice": "newcomer"}
+
+
+def run_app(account: str = "bob") -> AppTest:
+    """Run the app already logged in (login itself is covered in test_auth.py)."""
+    at = AppTest.from_file(APP, default_timeout=60)
+    at.session_state["user"] = User(username=account, role=ACCOUNTS[account])
+    return at.run()
 
 
 def page_text(at: AppTest) -> str:
@@ -45,8 +52,7 @@ def test_empty_state(app_env):
 
 
 def test_alice_hides_flagged_claim(seeded_flagged):
-    at = run_app()
-    at.sidebar.radio[0].set_value("新成員 (Alice)").run()
+    at = run_app("alice")
     assert not at.exception
     text = page_text(at)
     assert any("從這裡開始" in h.value for h in at.subheader)
@@ -70,8 +76,7 @@ def test_bob_confirm_updates_store(seeded_flagged):
 
 
 def test_alice_question_reaches_store_and_bob(seeded_flagged):
-    at = run_app()
-    at.sidebar.radio[0].set_value("新成員 (Alice)").run()
+    at = run_app("alice")
     at.text_area(key="ask-b").input("為什麼要拆成兩個模組？").run()
     at.button(key="ask-btn-b").click().run()
     assert not at.exception
@@ -117,8 +122,7 @@ def test_generate_second_map_selects_it(seeded_flagged, monkeypatch, snap, good_
 
 
 def test_alice_question_shows_and_box_clears(seeded_flagged):
-    at = run_app()
-    at.sidebar.radio[0].set_value("新成員 (Alice)").run()
+    at = run_app("alice")
     at.text_area(key="ask-b").input("模組 b 做什麼？").run()
     at.button(key="ask-btn-b").click().run()
     assert not at.exception
@@ -135,8 +139,7 @@ def test_bob_sees_role_guide(app_env):
 
 
 def test_alice_sees_role_guide(app_env):
-    at = run_app()
-    at.sidebar.radio[0].set_value("新成員 (Alice)").run()
+    at = run_app("alice")
     guide = " ".join(i.value for i in at.info)
     assert "你是新成員" in guide and "從這裡開始" in guide and "提問" in guide
     assert "你是既有成員" not in guide
@@ -272,8 +275,8 @@ def test_page_index_sits_below_selectors_with_overview_and_module_links(seeded_f
     at = run_app()
     assert not at.exception
     types = [n.type for n in at.sidebar.children.values()]
-    assert types.index("radio") < types.index("selectbox") < types.index("html")
-    assert at.sidebar.radio[0].label == "角色" and at.sidebar.selectbox[0].label == "地圖"
+    assert types.index("button") < types.index("selectbox") < types.index("html")
+    assert at.sidebar.button[0].key == "logout-btn" and at.sidebar.selectbox[0].label == "地圖"
     links = _index_links(at)
     assert [text for _, text in links] == ["從這裡開始", "模組", "入口模組", "處理模組"]
     hrefs = [href for href, _ in links]
@@ -320,8 +323,7 @@ def _ancestors(node: _Node) -> list[_Node]:
 
 def test_page_index_same_links_for_alice_without_flagged_text(seeded_flagged):
     bob = run_app()
-    alice = run_app()
-    alice.sidebar.radio[0].set_value("新成員 (Alice)").run()
+    alice = run_app("alice")
     assert not alice.exception
     assert _index_links(alice) == _index_links(bob)
     assert {h[1:] for h, _ in _index_links(alice)} <= _main_targets(alice)
@@ -421,8 +423,7 @@ def seeded_edited(app_env, snap, good_draft):
 
 
 def test_alice_sees_human_edited_label_only_on_edited_claim(seeded_edited):
-    at = run_app()
-    at.sidebar.radio[0].set_value("新成員 (Alice)").run()
+    at = run_app("alice")
     assert not at.exception
     lines = [m.value for m in at.markdown]
     edited = next(v for v in lines if v.endswith(EDITED_TEXT))
@@ -436,7 +437,38 @@ def test_only_bob_sees_original_ai_text(seeded_edited):
     assert not bob.exception
     assert ORIGINAL_NOTE in all_text(bob)
 
-    alice = run_app()
-    alice.sidebar.radio[0].set_value("新成員 (Alice)").run()
+    alice = run_app("alice")
     assert not alice.exception
     assert "原本 AI 寫的" not in all_text(alice)
+
+
+# A page reload empties session_state; the selected map is kept in the URL (?map=<id>) so the reload
+# does not jump to the newest map (which looked like answers had disappeared).
+
+
+def test_selected_map_is_written_to_url(seeded_flagged, snap, good_draft):
+    newer = seeded_flagged.store.save_map(snap, good_draft, validate(good_draft, snap))
+    at = run_app()
+    assert at.query_params["map"] in (str(newer), [str(newer)])
+    at.sidebar.selectbox[0].set_value(seeded_flagged.map_id).run()
+    assert at.query_params["map"] in (str(seeded_flagged.map_id), [str(seeded_flagged.map_id)])
+
+
+def test_reload_keeps_selected_map(seeded_flagged, snap, good_draft):
+    seeded_flagged.store.save_map(snap, good_draft, validate(good_draft, snap))  # newer map, would be default
+    at = AppTest.from_file(APP, default_timeout=60)
+    at.session_state["user"] = User(username="bob", role="member")
+    at.query_params["map"] = str(seeded_flagged.map_id)
+    at.run()
+    assert not at.exception
+    assert at.sidebar.selectbox[0].value == seeded_flagged.map_id
+
+
+@pytest.mark.parametrize("bad", ["999", "abc", ""])
+def test_unknown_map_in_url_falls_back_to_newest(seeded_flagged, bad):
+    at = AppTest.from_file(APP, default_timeout=60)
+    at.session_state["user"] = User(username="bob", role="member")
+    at.query_params["map"] = bad
+    at.run()
+    assert not at.exception
+    assert at.sidebar.selectbox[0].value == seeded_flagged.map_id

@@ -7,10 +7,10 @@ import pytest
 from streamlit.testing.v1 import AppTest
 
 from onboarding_map.mapper import validate
+from onboarding_map.models import User
 from onboarding_map.store import Store
 
 APP = str(Path(__file__).resolve().parents[1] / "src" / "onboarding_map" / "app.py")
-ALICE = "新成員 (Alice)"
 DEMO_LABEL = "示範資料"
 
 
@@ -19,8 +19,14 @@ def demo():
     return importlib.import_module("onboarding_map.demo")
 
 
-def run_app() -> AppTest:
-    return AppTest.from_file(APP, default_timeout=60).run()
+ACCOUNTS = {"bob": "member", "alice": "newcomer"}
+
+
+def run_app(account: str = "bob") -> AppTest:
+    """Run the app already logged in (login itself is covered in test_auth.py)."""
+    at = AppTest.from_file(APP, default_timeout=60)
+    at.session_state["user"] = User(username=account, role=ACCOUNTS[account])
+    return at.run()
 
 
 def load_demo(at: AppTest) -> AppTest:
@@ -75,8 +81,8 @@ def test_bob_loads_demo_without_api_key(app_env, no_network):
 
 
 def test_alice_sees_demo_label(app_env, no_network):
-    at = load_demo(run_app())
-    at.sidebar.radio[0].set_value(ALICE).run()
+    load_demo(run_app())
+    at = run_app("alice")
     assert not at.exception
     assert DEMO_LABEL in warnings(at)
 
@@ -104,8 +110,8 @@ def test_bob_confirms_edits_and_flags_demo_claims(app_env, no_network):
 
 
 def test_alice_asks_and_bob_answer_is_saved_on_demo(app_env, no_network):
-    at = load_demo(run_app())
-    at.sidebar.radio[0].set_value(ALICE).run()
+    load_demo(run_app())
+    at = run_app("alice")
     at.text_area(key="ask-store").input("為什麼用 SQLite？").run()
     at.button(key="ask-btn-store").click().run()
     assert not at.exception

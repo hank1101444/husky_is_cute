@@ -2,20 +2,26 @@
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
+import secrets
 import sqlite3
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterator, Literal
 
 from onboarding_map.models import (
     Claim,
+    Invite,
     OnboardingMapDraft,
     Question,
     RepoSnapshot,
     ReviewStats,
+    User,
+    UserRole,
     ValidationResult,
 )
 
@@ -57,9 +63,59 @@ CREATE TABLE IF NOT EXISTS questions (
     text TEXT NOT NULL,
     asked_at TEXT NOT NULL,
     answer TEXT,
-    answered_at TEXT
+    answered_at TEXT,
+    asked_by TEXT,
+    answered_by TEXT
+);
+CREATE TABLE IF NOT EXISTS users (
+    username TEXT PRIMARY KEY COLLATE NOCASE,
+    role TEXT NOT NULL,
+    salt TEXT NOT NULL,
+    password_hash TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS invites (
+    code TEXT PRIMARY KEY,
+    role TEXT NOT NULL,
+    created_by TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    used_by TEXT,
+    used_at TEXT
+);
+CREATE TABLE IF NOT EXISTS sessions (
+    token_hash TEXT PRIMARY KEY,
+    username TEXT NOT NULL,
+    expires_at TEXT NOT NULL
 );
 """
+# Columns added after the first release: (table, column, type). Added to older databases on open.
+_ADDED_COLUMNS = [("questions", "asked_by", "TEXT"), ("questions", "answered_by", "TEXT")]
+
+MIN_PASSWORD_LENGTH = 8
+SESSION_DAYS = 7
+MAX_USERNAME_LENGTH = 32
+INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O or 1/I: codes are read aloud and retyped
+
+
+def _hash_password(password: str, salt: bytes) -> str:
+    # scrypt is in the standard library; parameters follow the OWASP minimum for scrypt.
+    return hashlib.scrypt(password.encode(), salt=salt, n=2**14, r=8, p=1, dklen=32).hex()
+
+
+def _token_hash(token: str) -> str:
+    # Only the hash is stored, so a copy of the database does not log anyone in.
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def _check_credentials(username: str, password: str) -> str:
+    username = username.strip()
+    if not username:
+        raise ValueError("帳號不能是空的")
+    if len(username) > MAX_USERNAME_LENGTH:
+        raise ValueError(f"帳號最多 {MAX_USERNAME_LENGTH} 個字")
+    if len(password) < MIN_PASSWORD_LENGTH:
+        raise ValueError(f"密碼至少要 {MIN_PASSWORD_LENGTH} 個字元")
+    return username
 
 
 def _now() -> str:
@@ -83,6 +139,10 @@ class Store:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._conn() as conn:
             conn.executescript(_SCHEMA)
+            for table, column, kind in _ADDED_COLUMNS:
+                existing = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
+                if column not in existing:
+                    conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
 
     @contextmanager
     def _conn(self) -> Iterator[sqlite3.Connection]:
@@ -154,20 +214,22 @@ class Store:
             conn.execute("INSERT INTO events (map_id, claim_id, action, at) VALUES (?, ?, ?, ?)",
                          (map_id, claim_id, action, _now()))
 
-    def ask(self, map_id: int, module_id: str, text: str) -> int:
+    def ask(self, map_id: int, module_id: str, text: str, asked_by: str | None = None) -> int:
         if not text.strip():
             raise ValueError("問題不能是空的")
         with self._conn() as conn:
-            cur = conn.execute("INSERT INTO questions (map_id, module_id, text, asked_at) VALUES (?, ?, ?, ?)",
-                               (map_id, module_id, text.strip(), _now()))
+            cur = conn.execute(
+                "INSERT INTO questions (map_id, module_id, text, asked_at, asked_by) VALUES (?, ?, ?, ?, ?)",
+                (map_id, module_id, text.strip(), _now(), asked_by),
+            )
         return cur.lastrowid
 
-    def answer(self, question_id: int, text: str) -> None:
+    def answer(self, question_id: int, text: str, answered_by: str | None = None) -> None:
         if not text.strip():
             raise ValueError("回答不能是空的")
         with self._conn() as conn:
-            conn.execute("UPDATE questions SET answer = ?, answered_at = ? WHERE id = ?",
-                         (text.strip(), _now(), question_id))
+            conn.execute("UPDATE questions SET answer = ?, answered_at = ?, answered_by = ? WHERE id = ?",
+                         (text.strip(), _now(), answered_by, question_id))
 
     def questions(self, map_id: int, module_id: str | None = None) -> list[Question]:
         sql, params = "SELECT * FROM questions WHERE map_id = ?", [map_id]
@@ -198,3 +260,82 @@ class Store:
             review_minutes=minutes,
             questions=n_questions,
         )
+
+    # --- Accounts -----------------------------------------------------------------------------
+
+    def has_users(self) -> bool:
+        with self._conn() as conn:
+            return conn.execute("SELECT 1 FROM users LIMIT 1").fetchone() is not None
+
+    def create_user(self, username: str, password: str, role: UserRole) -> User:
+        with self._conn() as conn:
+            return self._insert_user(conn, username, password, role)
+
+    def _insert_user(self, conn: sqlite3.Connection, username: str, password: str, role: UserRole) -> User:
+        username = _check_credentials(username, password)
+        salt = secrets.token_bytes(16)
+        try:
+            conn.execute(
+                "INSERT INTO users (username, role, salt, password_hash, created_at) VALUES (?, ?, ?, ?, ?)",
+                (username, role, salt.hex(), _hash_password(password, salt), _now()),
+            )
+        except sqlite3.IntegrityError:
+            raise ValueError("這個帳號已經有人使用") from None
+        return User(username=username, role=role)
+
+    def authenticate(self, username: str, password: str) -> User | None:
+        with self._conn() as conn:
+            row = conn.execute("SELECT * FROM users WHERE username = ?", (username.strip(),)).fetchone()
+        if row is None:
+            return None
+        if not hmac.compare_digest(_hash_password(password, bytes.fromhex(row["salt"])), row["password_hash"]):
+            return None
+        return User(username=row["username"], role=row["role"])
+
+    def create_invite(self, created_by: str, role: UserRole = "newcomer") -> str:
+        code = "".join(secrets.choice(INVITE_ALPHABET) for _ in range(8))
+        with self._conn() as conn:
+            conn.execute("INSERT INTO invites (code, role, created_by, created_at) VALUES (?, ?, ?, ?)",
+                         (code, role, created_by, _now()))
+        return code
+
+    def open_invites(self) -> list[Invite]:
+        with self._conn() as conn:
+            rows = conn.execute("SELECT code, role, created_by, created_at FROM invites WHERE used_by IS NULL"
+                                " ORDER BY rowid").fetchall()
+        return [Invite(**dict(r)) for r in rows]
+
+    def register_with_invite(self, code: str, username: str, password: str) -> User:
+        """Create an account with the invite's role and use up the code, in one transaction."""
+        code = code.strip().upper()
+        with self._conn() as conn:
+            invite = conn.execute("SELECT role FROM invites WHERE code = ? AND used_by IS NULL", (code,)).fetchone()
+            if invite is None:
+                raise ValueError("邀請碼無效或已經用過")
+            user = self._insert_user(conn, username, password, invite["role"])
+            conn.execute("UPDATE invites SET used_by = ?, used_at = ? WHERE code = ? AND used_by IS NULL",
+                         (user.username, _now(), code))
+        return user
+
+    # --- Login sessions (keep a user logged in across page reloads) ----------------------------
+
+    def create_session(self, username: str, days: float = SESSION_DAYS) -> str:
+        token = secrets.token_urlsafe(32)
+        expires = (datetime.now(timezone.utc) + timedelta(days=days)).isoformat()
+        with self._conn() as conn:
+            conn.execute("INSERT INTO sessions (token_hash, username, expires_at) VALUES (?, ?, ?)",
+                         (_token_hash(token), username, expires))
+        return token
+
+    def user_for_session(self, token: str) -> User | None:
+        with self._conn() as conn:
+            row = conn.execute(
+                "SELECT u.username, u.role, s.expires_at FROM sessions s JOIN users u ON u.username = s.username"
+                " WHERE s.token_hash = ?", (_token_hash(token),)).fetchone()
+        if row is None or datetime.fromisoformat(row["expires_at"]) <= datetime.now(timezone.utc):
+            return None
+        return User(username=row["username"], role=row["role"])
+
+    def delete_session(self, token: str) -> None:
+        with self._conn() as conn:
+            conn.execute("DELETE FROM sessions WHERE token_hash = ?", (_token_hash(token),))

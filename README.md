@@ -48,19 +48,35 @@ Then open `.env` and fill in:
 streamlit run src/onboarding_map/app.py
 ```
 
-Streamlit opens `http://localhost:8501`. To use it as two people, open the page in **two browser
-windows** and pick a different role in the sidebar of each (`既有成員 (Bob)` / `新成員 (Alice)`).
-Someone on the same network can also open the "Network URL" Streamlit prints. There is no login.
-Anyone who can reach that URL can use the app, so only run it on networks you trust.
+Streamlit opens `http://localhost:8501`.
+
+**Accounts.** The role comes from the account you log in with; there is no role switch.
+
+1. **First run:** the page asks you to create the first account. It is an existing member (既有成員).
+2. **Invite others:** as an existing member, press **產生邀請碼** under 「邀請成員」 (choose 新成員 or
+   既有成員 for the other person) and give them the 8-character code. Each code works once.
+3. **Join:** the other person opens the page, picks the **用邀請碼註冊** tab, and enters the code, a
+   username and a password (at least 8 characters). They are logged in straight away.
+
+To try both roles on one computer, use two browser windows (one of them private / incognito), one
+logged in as each account. Questions and answers show who wrote them, and the Q&A and 「待回答的問題」
+sections re-read the database every 3 seconds, so the other person's question or answer appears without a
+click. A page reload keeps you logged in for 7 days: the login token is in the page URL (`?session=…`),
+so **do not share a URL copied while logged in**; 登出 ends that token. Passwords are stored as salted
+scrypt hashes and session tokens as SHA-256 hashes in the SQLite file.
+
+Someone on the same network can also open the "Network URL" Streamlit prints. They still need an
+account, but there is no HTTPS or login-attempt limit, so only run it on networks you trust. To keep it
+on your own computer, add `--server.address 127.0.0.1`.
 
 Generating a map takes about 20 seconds for a small repository.
 
-When a map is selected, the sidebar shows a **頁面索引** panel below the role and map selectors. Its
+When a map is selected, the sidebar shows a **頁面索引** panel below the account and map selector. Its
 links jump within the same page to 「從這裡開始」, 「模組」 and each module (a collapsed module is
 scrolled to but not opened). Click 「頁面索引」 to fold the whole panel, or 「模組清單」 (the badge is
 the number of modules) to fold only the module links.
 
-**No API key?** As the existing member, press **載入示範地圖（不需 API key）** to load a predefined
+**No API key?** Logged in as an existing member, press **載入示範地圖（不需 API key）** to load a predefined
 sample map of this repository. It makes no Claude or GitHub calls, and both roles see a banner saying it
 is sample data, not a live Claude result. Reviewing, asking and answering work as usual.
 
@@ -83,7 +99,7 @@ Each module has one job, which makes it a good unit for an improvement PR:
 | `src/onboarding_map/github_fetcher.py` | GitHub REST API → `RepoSnapshot` (limits: 30 PRs + comments, 30 issues, 50 commits) |
 | `src/onboarding_map/prompts.py` | The product's system prompt and user-message builder |
 | `src/onboarding_map/mapper.py` | Claude call (structured output) and the source validator |
-| `src/onboarding_map/store.py` | SQLite: maps, claim reviews, questions and answers, review stats |
+| `src/onboarding_map/store.py` | SQLite: maps, claim reviews, questions and answers, review stats, accounts and invite codes |
 | `src/onboarding_map/app.py` | Streamlit UI for both roles |
 | `src/onboarding_map/models.py` | Pydantic models shared by all modules |
 | `src/onboarding_map/config.py` | Settings from `.env` |
@@ -108,7 +124,8 @@ Each module has one job, which makes it a good unit for an improvement PR:
 
 ## Known limitations (MVP)
 
-- No login or permissions. The role is chosen in the sidebar.
+- Accounts are local to the SQLite file: no password reset (an existing member can invite a new
+  account), no HTTPS and no login-attempt limit.
 - It runs locally. There is no cloud deployment.
 - It reads only GitHub. Reasons kept in chat, wandb or meeting notes are invisible.
 - It reads file names, not file contents.
@@ -116,5 +133,5 @@ Each module has one job, which makes it a good unit for an improvement PR:
 - A map is not updated when the repository changes. Generate a new one instead (old maps stay
   selectable).
 - The page index's folded / unfolded state lives only in the browser. Clicking index links keeps it;
-  in our browser check it also survived Streamlit reruns after typing or switching role. A page
+  in our browser check it also survived Streamlit reruns after typing. A page
   reload starts with both levels open again, and other reruns (such as a map switch) may reset it.

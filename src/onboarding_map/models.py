@@ -111,6 +111,24 @@ class Question(BaseModel):
     asked_at: str
     answer: str | None = None
     answered_at: str | None = None
+    asked_by: str | None = None
+    answered_by: str | None = None
+
+
+# "member" = existing member (reviews the map, answers); "newcomer" = new member (reads, asks).
+UserRole = Literal["member", "newcomer"]
+
+
+class User(BaseModel):
+    username: str
+    role: UserRole
+
+
+class Invite(BaseModel):
+    code: str
+    role: UserRole
+    created_by: str
+    created_at: str
 
 
 class ReviewStats(BaseModel):

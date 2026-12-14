@@ -3,6 +3,9 @@
 Two roles share one running app and one SQLite DB:
 - Bob (existing member): generates a map, reviews each claim, answers questions.
 - Alice (new member): reads the map in the suggested order, asks questions on a module.
+
+The role comes from the logged-in account. The first account is created on the first run and is an
+existing member; everyone else joins with a one-time invite code from an existing member.
 """
 
 from __future__ import annotations
@@ -16,11 +19,16 @@ import streamlit as st
 
 from onboarding_map import demo, github_fetcher, mapper
 from onboarding_map.config import load_settings
-from onboarding_map.models import Claim, DraftModule
+from onboarding_map.models import Claim, DraftModule, User
 from onboarding_map.store import LoadedMap, Store
 
-ROLE_BOB = "既有成員 (Bob)"
-ROLE_ALICE = "新成員 (Alice)"
+ROLE_BOB = "既有成員"
+ROLE_ALICE = "新成員"
+ROLE_OF_ACCOUNT = {"member": ROLE_BOB, "newcomer": ROLE_ALICE}
+USER_KEY = "user"
+SESSION_PARAM = "session"  # URL query parameter holding the login token
+MAP_PARAM = "map"  # URL query parameter holding the selected map, so a reload keeps it
+REFRESH = "3s"  # how often Q&A re-reads the database, so the other person's writes show up
 STATUS_LABEL = {"inferred": "推論", "verified": "已確認", "flagged": "已標記錯誤"}
 STATUS_ICON = {"inferred": "🟡", "verified": "✅", "flagged": "⛔"}
 ROLE_GUIDE = {
@@ -215,14 +223,12 @@ def render_module(store: Store, m: LoadedMap, module: DraftModule, role: str, an
             render_claim(store, m, claim, role)
 
         st.markdown("**問答**")
-        for q in store.questions(m.map_id, module.id):
-            st.markdown(f"❓ {q.text}")
-            st.markdown(f"💬 {q.answer}" if q.answer else "（等待既有成員回答）")
+        render_module_questions(store, m.map_id, module.id)
         if role == ROLE_ALICE:
             box = f"ask-{module.id}"
             st.text_area("你的問題", key=box)
             st.button("在這個模組提問", key=f"ask-btn-{module.id}", on_click=_submit_question,
-                      args=(store, m.map_id, module.id, box))
+                      args=(store, m.map_id, module.id, box, current_user().username))
             note = st.session_state.pop(f"{box}-note", None)
             if note == "sent":
                 st.success("已送出，既有成員回答後會顯示在這裡")
@@ -230,11 +236,24 @@ def render_module(store: Store, m: LoadedMap, module: DraftModule, role: str, an
                 st.error("問題不能是空的")
 
 
-def _submit_question(store: Store, map_id: int, module_id: str, box: str) -> None:
+@st.fragment(run_every=REFRESH)
+def render_module_questions(store: Store, map_id: int, module_id: str) -> None:
+    """Re-reads on a timer, so a new question or answer from the other person appears without a click."""
+    for q in store.questions(map_id, module_id):
+        st.markdown(f"❓ {by(q.asked_by)}{q.text}")
+        st.markdown(f"💬 {by(q.answered_by)}{q.answer}" if q.answer else "（等待既有成員回答）")
+
+
+def by(username: str | None) -> str:
+    """Prefix naming who wrote a question or answer; questions from before accounts have no name."""
+    return f"**{username}**：" if username else ""
+
+
+def _submit_question(store: Store, map_id: int, module_id: str, box: str, username: str) -> None:
     """Button callback: runs before the rerun, so the question shows and the box can be cleared."""
     text = st.session_state.get(box, "")
     if text.strip():
-        store.ask(map_id, module_id, text)
+        store.ask(map_id, module_id, text, asked_by=username)
         st.session_state[box] = ""
         st.session_state[f"{box}-note"] = "sent"
     else:
@@ -290,26 +309,138 @@ def _load_demo(store: Store) -> None:
 
 
 def render_bob_extras(store: Store, m: LoadedMap) -> None:
-    s = store.stats(m.map_id)
+    render_open_questions(store, m.map_id, {mod.id: mod.name for mod in m.draft.modules})
+
+
+@st.fragment(run_every=REFRESH)
+def render_open_questions(store: Store, map_id: int, names: dict[str, str]) -> None:
+    """Stats and unanswered questions; re-reads on a timer so new questions appear without a click."""
+    s = store.stats(map_id)
     cols = st.columns(3)
     cols[0].metric("未修改即接受", f"{s.accepted_without_edit} / {s.total}")
     cols[1].metric("檢查時間（分鐘）", "—" if s.review_minutes is None else f"{s.review_minutes:.1f}")
     cols[2].metric("提問數", s.questions)
 
     st.subheader("待回答的問題")
-    open_qs = [q for q in store.questions(m.map_id) if not q.answer]
+    open_qs = [q for q in store.questions(map_id) if not q.answer]
     if not open_qs:
         st.markdown("（目前沒有待回答的問題）")
-    names = {mod.id: mod.name for mod in m.draft.modules}
     for q in open_qs:
-        st.markdown(f"❓ **{names.get(q.module_id, q.module_id)}**：{q.text}")
+        asker = f"（{q.asked_by} 問）" if q.asked_by else ""
+        st.markdown(f"❓ **{names.get(q.module_id, q.module_id)}**{asker}：{q.text}")
         answer = st.text_area("回答", key=f"ans-{q.id}")
         if st.button("送出回答", key=f"ans-btn-{q.id}"):
             if answer.strip():
-                store.answer(q.id, answer)
+                store.answer(q.id, answer, answered_by=current_user().username)
                 st.rerun()
             else:
                 st.error("回答不能是空的")
+
+
+def render_invites(store: Store, user: User) -> None:
+    st.subheader("邀請成員")
+    st.caption("產生一次性的邀請碼給新成員；對方在登入頁的「用邀請碼註冊」輸入後，就會以新成員身分加入。")
+    cols = st.columns([2, 1, 4])
+    invite_role = cols[0].selectbox("對方的角色", ["newcomer", "member"], key="invite-role",
+                                    format_func=ROLE_OF_ACCOUNT.get)
+    if cols[1].button("產生邀請碼", key="invite-btn"):
+        st.session_state["new-invite"] = store.create_invite(user.username, invite_role)
+    if code := st.session_state.get("new-invite"):
+        st.code(code, language=None)
+    pending = store.open_invites()
+    if pending:
+        st.caption("尚未使用的邀請碼：" + "、".join(f"{i.code}（{ROLE_OF_ACCOUNT[i.role]}）" for i in pending))
+
+
+# --- Login ---------------------------------------------------------------------------------------
+# Callbacks run before the next script run, so they can clear the password boxes and log in or out.
+
+
+def current_user() -> User | None:
+    return st.session_state.get(USER_KEY)
+
+
+def restore_session(store: Store) -> None:
+    """After a page reload session_state is empty; log back in from the token in the URL."""
+    if current_user() is not None:
+        return
+    token = st.query_params.get(SESSION_PARAM)
+    if not token:
+        return
+    user = store.user_for_session(token)
+    if user is None:
+        del st.query_params[SESSION_PARAM]  # expired, logged out or forged
+    else:
+        st.session_state[USER_KEY] = user
+
+
+def _start_session(store: Store, user: User) -> None:
+    st.session_state[USER_KEY] = user
+    st.query_params[SESSION_PARAM] = store.create_session(user.username)
+
+
+def _log_in(store: Store) -> None:
+    user = store.authenticate(st.session_state.get("login-username", ""), st.session_state.get("login-password", ""))
+    st.session_state["login-password"] = ""
+    if user is None:
+        st.session_state["auth-error"] = "帳號或密碼錯誤"
+    else:
+        _start_session(store, user)
+
+
+def _register(store: Store) -> None:
+    try:
+        user = store.register_with_invite(st.session_state.get("register-code", ""),
+                                          st.session_state.get("register-username", ""),
+                                          st.session_state.get("register-password", ""))
+    except ValueError as exc:
+        st.session_state["auth-error"] = str(exc)
+    else:
+        _start_session(store, user)
+    st.session_state["register-password"] = ""
+
+
+def _set_up_first_member(store: Store) -> None:
+    try:
+        if store.has_users():  # someone finished setup in another window first
+            raise ValueError("已經有帳號了，請登入")
+        user = store.create_user(st.session_state.get("setup-username", ""),
+                                 st.session_state.get("setup-password", ""), "member")
+    except ValueError as exc:
+        st.session_state["auth-error"] = str(exc)
+    else:
+        _start_session(store, user)
+    st.session_state["setup-password"] = ""
+
+
+def _log_out(store: Store) -> None:
+    if token := st.query_params.get(SESSION_PARAM):
+        store.delete_session(token)
+        del st.query_params[SESSION_PARAM]
+    for key in (USER_KEY, "new-invite", "map_id"):
+        st.session_state.pop(key, None)
+
+
+def render_login(store: Store) -> None:
+    st.title("新成員 Onboarding Map")
+    if not store.has_users():
+        st.info("第一次使用：請建立第一個**既有成員**帳號。之後的成員都用既有成員產生的邀請碼加入。")
+        st.text_input("帳號", key="setup-username")
+        st.text_input("密碼（至少 8 個字元）", type="password", key="setup-password")
+        st.button("建立帳號", key="setup-btn", on_click=_set_up_first_member, args=(store,))
+    else:
+        login_tab, register_tab = st.tabs(["登入", "用邀請碼註冊"])
+        with login_tab:
+            st.text_input("帳號", key="login-username")
+            st.text_input("密碼", type="password", key="login-password")
+            st.button("登入", key="login-btn", on_click=_log_in, args=(store,))
+        with register_tab:
+            st.text_input("邀請碼（向既有成員索取）", key="register-code")
+            st.text_input("帳號", key="register-username")
+            st.text_input("密碼（至少 8 個字元）", type="password", key="register-password")
+            st.button("註冊並登入", key="register-btn", on_click=_register, args=(store,))
+    if error := st.session_state.pop("auth-error", None):
+        st.error(error)
 
 
 def main() -> None:
@@ -317,16 +448,26 @@ def main() -> None:
     settings = load_settings()
     store = Store(settings.db_path)
 
-    role = st.sidebar.radio("角色", [ROLE_BOB, ROLE_ALICE], key="role")
+    restore_session(store)
+    user = current_user()
+    if user is None:
+        render_login(store)
+        return
+    role = ROLE_OF_ACCOUNT[user.role]
+    st.sidebar.markdown(f"目前登入：**{user.username}**（{role}）")
+    st.sidebar.button("登出", key="logout-btn", on_click=_log_out, args=(store,))
     maps = store.list_maps()
     map_id = None
     if "select_map_id" in st.session_state:
         st.session_state["map_id"] = st.session_state.pop("select_map_id")
+    elif "map_id" not in st.session_state and str(st.query_params.get(MAP_PARAM, "")).isdigit():
+        st.session_state["map_id"] = int(st.query_params[MAP_PARAM])  # page reload: restore from the URL
     if maps:
-        labels = {mid: f"{url} · {created[:16].replace('T', ' ')}" for mid, url, created in maps}
+        labels = {mid: f"#{mid} · {url} · {created[:16].replace('T', ' ')}" for mid, url, created in maps}
         if st.session_state.get("map_id") not in labels:
             st.session_state["map_id"] = maps[0][0]
         map_id = st.sidebar.selectbox("地圖", list(labels), format_func=labels.get, key="map_id")
+        st.query_params[MAP_PARAM] = str(map_id)
     else:
         st.sidebar.markdown("尚無地圖")
     m = store.load_map(map_id) if map_id is not None else None
@@ -337,6 +478,7 @@ def main() -> None:
     st.info(ROLE_GUIDE[role])
     if role == ROLE_BOB:
         render_generator(store, settings)
+        render_invites(store, user)
     if m is None:
         if role == ROLE_ALICE:
             st.info("還沒有地圖，請既有成員先產生一份。")

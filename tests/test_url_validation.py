@@ -5,6 +5,8 @@ from pathlib import Path
 import pytest
 from streamlit.testing.v1 import AppTest
 
+from onboarding_map.models import User
+
 APP = str(Path(__file__).resolve().parents[1] / "src" / "onboarding_map" / "app.py")
 EMPTY_URL_ERROR = "請先輸入 GitHub repo 網址"
 INVALID_URL_ERROR = "請輸入 GitHub repo 網址，例如 https://github.com/owner/repo"
@@ -26,7 +28,9 @@ def no_fetch(monkeypatch):
 
 
 def generate(url: str) -> AppTest:
-    at = AppTest.from_file(APP, default_timeout=60).run()
+    at = AppTest.from_file(APP, default_timeout=60)
+    at.session_state["user"] = User(username="bob", role="member")
+    at = at.run()
     at.text_input(key="repo_url").input(url)
     return at.button(key="generate").click().run()
 
