@@ -1,5 +1,6 @@
 """Login and invite codes: the role comes from the account, not from a sidebar switch."""
 
+import re
 import sqlite3
 from pathlib import Path
 
@@ -255,7 +256,7 @@ def test_question_and_answer_show_names(accounts):
     assert "alice" in text and "bob" in text and "a 會呼叫它。" in text
 
 
-# --- Staying logged in across a page reload (session token in the URL) --------------------------
+# --- Staying logged in across a page reload (login cookie; nothing in the URL) --------------------------
 
 
 def test_session_token_round_trip(tmp_path):
@@ -282,23 +283,39 @@ def test_session_token_not_stored_in_plain_text(tmp_path):
     assert token.encode() not in db.read_bytes()
 
 
-def reload_with(token: str) -> AppTest:
-    at = AppTest.from_file(APP, default_timeout=60)
-    at.query_params["session"] = token
-    return at.run()
+def app_html(at: AppTest) -> str:
+    return " ".join(h.value for h in at.html)
 
 
-def test_reload_keeps_login(accounts):
-    at = login(fresh_app(), "alice")
-    token = at.query_params["session"]
-    token = token[0] if isinstance(token, list) else token
-    again = reload_with(token)
-    assert not again.exception
-    assert any(t.key == "ask-b" for t in again.text_area)
-    assert "alice" in " ".join(m.value for m in again.sidebar.markdown)
+def cookie_token(at: AppTest) -> str:
+    """The token the page writes into the login cookie."""
+    match = re.search(r"onboarding_session=([A-Za-z0-9_-]+);", app_html(at))
+    assert match, "no login cookie written"
+    return match.group(1)
 
 
-def test_registration_also_keeps_login(accounts):
+def with_cookie(monkeypatch, token: str | None) -> None:
+    """Stand in for the browser sending the cookie (AppTest cannot send cookies)."""
+    monkeypatch.setattr("onboarding_map.session_cookie.read_token", lambda: token)
+
+
+def test_login_keeps_token_out_of_url(accounts):
+    store, _ = accounts
+    at = login(fresh_app(), "bob")
+    assert "session" not in at.query_params
+    assert store.user_for_session(cookie_token(at)).username == "bob"
+
+
+def test_cookie_keeps_login_across_reload(accounts, monkeypatch):
+    store, _ = accounts
+    with_cookie(monkeypatch, store.create_session("alice"))
+    at = fresh_app()
+    assert not at.exception
+    assert any(t.key == "ask-b" for t in at.text_area)
+    assert "alice" in " ".join(m.value for m in at.sidebar.markdown)
+
+
+def test_registration_also_sets_cookie(accounts):
     store, _ = accounts
     code = store.create_invite("bob", "newcomer")
     at = fresh_app()
@@ -306,21 +323,56 @@ def test_registration_also_keeps_login(accounts):
     at.text_input(key="register-username").input("dave")
     at.text_input(key="register-password").input(PASSWORD)
     at.button(key="register-btn").click().run()
-    assert "session" in at.query_params
+    assert store.user_for_session(cookie_token(at)).username == "dave"
 
 
-def test_logout_ends_session(accounts):
-    at = login(fresh_app(), "bob")
-    token = at.query_params["session"]
-    token = token[0] if isinstance(token, list) else token
-    at.sidebar.button(key="logout-btn").click().run()
-    assert "session" not in at.query_params
-    again = reload_with(token)
-    assert any(w.key == "login-username" for w in again.text_input)
-
-
-def test_bad_token_shows_login(accounts):
-    at = reload_with("forged-token")
+def test_shared_map_link_asks_for_login(accounts):
+    """Shen's review on #30: a link copied from Bob's address bar must not log the receiver in as Bob."""
+    _, map_id = accounts
+    at = AppTest.from_file(APP, default_timeout=60)
+    at.query_params["map"] = str(map_id)
+    at.run()
     assert not at.exception
     assert any(w.key == "login-username" for w in at.text_input)
     assert "處理資料。" not in page_text(at)
+
+
+def test_token_in_url_is_ignored_and_removed(accounts):
+    store, _ = accounts
+    at = AppTest.from_file(APP, default_timeout=60)
+    at.query_params["session"] = store.create_session("bob")  # a link from the earlier version of this PR
+    at.run()
+    assert any(w.key == "login-username" for w in at.text_input)
+    assert "session" not in at.query_params
+
+
+def test_logout_ends_session_and_clears_cookie(accounts):
+    store, _ = accounts
+    at = login(fresh_app(), "bob")
+    token = cookie_token(at)
+    at.sidebar.button(key="logout-btn").click().run()
+    assert store.user_for_session(token) is None
+    assert "Max-Age=0" in app_html(at)
+    assert any(w.key == "login-username" for w in at.text_input)
+
+
+def test_bad_cookie_shows_login_and_clears_cookie(accounts, monkeypatch):
+    with_cookie(monkeypatch, "forged-token")
+    at = fresh_app()
+    assert not at.exception
+    assert any(w.key == "login-username" for w in at.text_input)
+    assert "處理資料。" not in page_text(at)
+    assert "Max-Age=0" in app_html(at)
+
+
+def test_sidebar_says_link_is_safe_to_share(accounts):
+    at = login(fresh_app(), "bob")
+    assert "不含登入" in " ".join(c.value for c in at.sidebar.caption)
+
+
+def test_cookie_script_only_takes_url_safe_tokens():
+    from onboarding_map import session_cookie
+
+    assert "onboarding_session=abc_-1;" in session_cookie.set_cookie_html("abc_-1")
+    with pytest.raises(ValueError):
+        session_cookie.set_cookie_html("x'; alert(1); '")

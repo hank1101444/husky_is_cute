@@ -61,9 +61,10 @@ Streamlit opens `http://localhost:8501`.
 To try both roles on one computer, use two browser windows (one of them private / incognito), one
 logged in as each account. Questions and answers show who wrote them, and the Q&A and 「待回答的問題」
 sections re-read the database every 3 seconds, so the other person's question or answer appears without a
-click. A page reload keeps you logged in for 7 days: the login token is in the page URL (`?session=…`),
-so **do not share a URL copied while logged in**; 登出 ends that token. Passwords are stored as salted
-scrypt hashes and session tokens as SHA-256 hashes in the SQLite file.
+click. A page reload keeps you logged in for 7 days through a login cookie; 登出 ends it. The URL holds
+only the selected map (`?map=2`), never the login, so a link copied from the address bar is safe to share:
+the receiver logs in with their own account. Passwords are stored as salted scrypt hashes and login
+tokens as SHA-256 hashes in the SQLite file.
 
 Someone on the same network can also open the "Network URL" Streamlit prints. They still need an
 account, but there is no HTTPS or login-attempt limit, so only run it on networks you trust. To keep it
@@ -100,6 +101,7 @@ Each module has one job, which makes it a good unit for an improvement PR:
 | `src/onboarding_map/prompts.py` | The product's system prompt and user-message builder |
 | `src/onboarding_map/mapper.py` | Claude call (structured output) and the source validator |
 | `src/onboarding_map/store.py` | SQLite: maps, claim reviews, questions and answers, review stats, accounts and invite codes |
+| `src/onboarding_map/session_cookie.py` | Login cookie that keeps a user logged in across reloads |
 | `src/onboarding_map/app.py` | Streamlit UI for both roles |
 | `src/onboarding_map/models.py` | Pydantic models shared by all modules |
 | `src/onboarding_map/config.py` | Settings from `.env` |

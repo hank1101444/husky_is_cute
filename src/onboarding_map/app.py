@@ -17,7 +17,7 @@ from urllib.parse import quote
 
 import streamlit as st
 
-from onboarding_map import demo, github_fetcher, mapper
+from onboarding_map import demo, github_fetcher, mapper, session_cookie
 from onboarding_map.config import load_settings
 from onboarding_map.models import Claim, DraftModule, User
 from onboarding_map.store import LoadedMap, Store
@@ -26,7 +26,9 @@ ROLE_BOB = "既有成員"
 ROLE_ALICE = "新成員"
 ROLE_OF_ACCOUNT = {"member": ROLE_BOB, "newcomer": ROLE_ALICE}
 USER_KEY = "user"
-SESSION_PARAM = "session"  # URL query parameter holding the login token
+TOKEN_KEY = "session-token"  # this browser session's login token (also in the login cookie)
+COOKIE_ACTION_KEY = "cookie-action"  # ("set", token) or ("clear", None), written to the page once
+LEGACY_SESSION_PARAM = "session"  # an earlier draft of #30 put the token in the URL; such links are ignored
 MAP_PARAM = "map"  # URL query parameter holding the selected map, so a reload keeps it
 REFRESH = "3s"  # how often Q&A re-reads the database, so the other person's writes show up
 STATUS_LABEL = {"inferred": "推論", "verified": "已確認", "flagged": "已標記錯誤"}
@@ -361,22 +363,40 @@ def current_user() -> User | None:
 
 
 def restore_session(store: Store) -> None:
-    """After a page reload session_state is empty; log back in from the token in the URL."""
+    """After a page reload session_state is empty; log back in from the login cookie.
+
+    The URL never carries the login, so a link copied from the address bar is safe to share.
+    """
+    if LEGACY_SESSION_PARAM in st.query_params:
+        del st.query_params[LEGACY_SESSION_PARAM]
     if current_user() is not None:
         return
-    token = st.query_params.get(SESSION_PARAM)
+    token = session_cookie.read_token()
     if not token:
         return
     user = store.user_for_session(token)
     if user is None:
-        del st.query_params[SESSION_PARAM]  # expired, logged out or forged
+        st.session_state[COOKIE_ACTION_KEY] = ("clear", None)  # expired, logged out or forged
     else:
         st.session_state[USER_KEY] = user
+        st.session_state[TOKEN_KEY] = token
 
 
 def _start_session(store: Store, user: User) -> None:
+    token = store.create_session(user.username)
     st.session_state[USER_KEY] = user
-    st.query_params[SESSION_PARAM] = store.create_session(user.username)
+    st.session_state[TOKEN_KEY] = token
+    st.session_state[COOKIE_ACTION_KEY] = ("set", token)
+
+
+def write_cookie_action() -> None:
+    """Run the pending cookie change in the browser, once."""
+    action = st.session_state.pop(COOKIE_ACTION_KEY, None)
+    if action is None:
+        return
+    kind, token = action
+    page = session_cookie.set_cookie_html(token) if kind == "set" else session_cookie.clear_cookie_html()
+    st.html(page, unsafe_allow_javascript=True)
 
 
 def _log_in(store: Store) -> None:
@@ -414,10 +434,10 @@ def _set_up_first_member(store: Store) -> None:
 
 
 def _log_out(store: Store) -> None:
-    if token := st.query_params.get(SESSION_PARAM):
+    if token := st.session_state.get(TOKEN_KEY):
         store.delete_session(token)
-        del st.query_params[SESSION_PARAM]
-    for key in (USER_KEY, "new-invite", "map_id"):
+    st.session_state[COOKIE_ACTION_KEY] = ("clear", None)
+    for key in (USER_KEY, TOKEN_KEY, "new-invite", "map_id"):
         st.session_state.pop(key, None)
 
 
@@ -449,6 +469,7 @@ def main() -> None:
     store = Store(settings.db_path)
 
     restore_session(store)
+    write_cookie_action()
     user = current_user()
     if user is None:
         render_login(store)
@@ -456,6 +477,7 @@ def main() -> None:
     role = ROLE_OF_ACCOUNT[user.role]
     st.sidebar.markdown(f"目前登入：**{user.username}**（{role}）")
     st.sidebar.button("登出", key="logout-btn", on_click=_log_out, args=(store,))
+    st.sidebar.caption("網址只含地圖編號、不含登入資訊，可以直接複製分享；對方要用自己的帳號登入。")
     maps = store.list_maps()
     map_id = None
     if "select_map_id" in st.session_state:
