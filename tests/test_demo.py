@@ -1,6 +1,7 @@
 """Offline demo mode (issue #14): load a predefined sample map without an API key or network calls."""
 
 import importlib
+import re
 from pathlib import Path
 
 import pytest
@@ -124,3 +125,46 @@ def test_alice_asks_and_bob_answer_is_saved_on_demo(app_env, no_network):
     bob.button(key=f"ans-btn-{question.id}").click().run()
     assert not bob.exception
     assert store.questions(map_id, "store")[0].answer == "MVP 要最快能跑起來。"
+
+
+# Issue #24: demo maps are marked in the sidebar selector, before anyone opens them.
+DEMO_TAG = "（示範）"
+
+
+def test_store_knows_which_maps_are_demo(app_env, snap, good_draft):
+    store = Store(app_env)
+    live = store.save_map(snap, good_draft, validate(good_draft, snap))
+    sample = store.save_map(demo().demo_snapshot(), demo().demo_draft(),
+                            validate(demo().demo_draft(), demo().demo_snapshot()))
+    assert store.demo_map_ids() == {sample}
+    assert live not in store.demo_map_ids()
+
+
+def test_demo_map_marked_in_selector(app_env, no_network):
+    at = load_demo(run_app())
+    options = at.sidebar.selectbox(key="map_id").options
+    # At the start: the sidebar truncates long labels at the end, so a trailing tag was hidden.
+    assert len(options) == 1 and options[0].startswith(DEMO_TAG)
+
+
+def test_live_map_not_marked_in_selector(app_env, snap, good_draft):
+    Store(app_env).save_map(snap, good_draft, validate(good_draft, snap))
+    options = run_app().sidebar.selectbox(key="map_id").options
+    assert len(options) == 1 and DEMO_TAG not in options[0]
+
+
+def test_demo_and_live_maps_distinguishable_when_both_saved(app_env, no_network, snap, good_draft):
+    store = Store(app_env)
+    live = store.save_map(snap, good_draft, validate(good_draft, snap))
+    at = load_demo(run_app())
+    sample = next(i for i in store.demo_map_ids())
+    labels = {int(re.search(r"#(\d+)", o).group(1)): o for o in at.sidebar.selectbox(key="map_id").options}
+    assert DEMO_TAG in labels[sample]
+    assert DEMO_TAG not in labels[live]
+    assert DEMO_LABEL in warnings(at)  # the banner inside the page stays
+
+
+def test_alice_also_sees_demo_tag_in_selector(app_env, no_network):
+    load_demo(run_app())
+    options = run_app("alice").sidebar.selectbox(key="map_id").options
+    assert DEMO_TAG in options[0]

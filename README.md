@@ -79,7 +79,7 @@ the number of modules) to fold only the module links.
 
 **No API key?** Logged in as an existing member, press **載入示範地圖（不需 API key）** to load a predefined
 sample map of this repository. It makes no Claude or GitHub calls, and both roles see a banner saying it
-is sample data, not a live Claude result. Reviewing, asking and answering work as usual.
+is sample data, not a live Claude result. Reviewing, asking and answering work as usual. In the sidebar map selector, sample maps start with **（示範）** (issue #24).
 
 ## Test
 

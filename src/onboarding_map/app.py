@@ -24,6 +24,7 @@ from onboarding_map.store import LoadedMap, Store
 
 ROLE_BOB = "既有成員"
 ROLE_ALICE = "新成員"
+DEMO_TAG = "（示範）"  # issue #24: marks sample maps in the sidebar selector
 ROLE_OF_ACCOUNT = {"member": ROLE_BOB, "newcomer": ROLE_ALICE}
 USER_KEY = "user"
 TOKEN_KEY = "session-token"  # this browser session's login token (also in the login cookie)
@@ -42,7 +43,8 @@ ROLE_GUIDE = {
     ),
     ROLE_ALICE: (
         "**你是新成員**：這是這個專案的導覽地圖，先照「從這裡開始」的順序讀。"
-        "🟡 推論＝AI 推測、還沒人確認；✅ 已確認＝既有成員檢查過。每條都可以點「來源」看原始資料。"
+        "🟡 推論＝AI 推測、還沒人確認，不是警告；✅ 已確認＝既有成員檢查過。每條都可以點「來源」看原始資料。"
+        "看到「無紀錄的理由」，表示 repo 裡沒有寫下這個原因，不是 AI 不知道；可以在問答框請既有成員補上。"
         "看不懂的地方，在該模組底下的問答框提問，既有成員回答後會留在地圖上。"
     ),
 }
@@ -535,7 +537,10 @@ def main() -> None:
     elif "map_id" not in st.session_state and str(st.query_params.get(MAP_PARAM, "")).isdigit():
         st.session_state["map_id"] = int(st.query_params[MAP_PARAM])  # page reload: restore from the URL
     if maps:
-        labels = {mid: f"#{mid} · {url} · {created[:16].replace('T', ' ')}" for mid, url, created in maps}
+        demo_ids = store.demo_map_ids()
+        # The tag goes first: the sidebar cuts long labels off at the end, which hid it there.
+        labels = {mid: (DEMO_TAG if mid in demo_ids else "") + f"#{mid} · {url} · {created[:16].replace('T', ' ')}"
+                  for mid, url, created in maps}
         if st.session_state.get("map_id") not in labels:
             st.session_state["map_id"] = maps[0][0]
         map_id = st.sidebar.selectbox("地圖", list(labels), format_func=labels.get, key="map_id")

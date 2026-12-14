@@ -178,6 +178,12 @@ class Store:
             rows = conn.execute("SELECT id, repo_url, created_at FROM maps ORDER BY id DESC").fetchall()
         return [(r["id"], r["repo_url"], r["created_at"]) for r in rows]
 
+    def demo_map_ids(self) -> set[int]:
+        """Maps saved from the offline sample (``RepoSnapshot.demo``), so the UI can mark them before opening."""
+        with self._conn() as conn:
+            rows = conn.execute("SELECT id FROM maps WHERE json_extract(snapshot_json, '$.demo') = 1").fetchall()
+        return {r["id"] for r in rows}
+
     def load_map(self, map_id: int) -> LoadedMap:
         with self._conn() as conn:
             m = conn.execute("SELECT * FROM maps WHERE id = ?", (map_id,)).fetchone()

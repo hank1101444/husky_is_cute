@@ -595,3 +595,17 @@ def test_relation_graph_caption_says_arrows_are_not_always_data_flow(seeded_flag
     at = run_app("alice")
     caption = next(c.value for c in at.main.caption if "箭頭" in c.value)
     assert "不一定是資料流向" in caption
+
+
+# User-testing finding #1 (DECISIONS.md 2026-11-28): Session 2 read 🟡 as "something is wrong" and
+# could not tell whether 「無紀錄的理由」 meant the AI or the developers lacked the reason.
+def test_alice_guide_explains_no_recorded_reason(app_env):
+    guide = " ".join(i.value for i in run_app("alice").info)
+    assert "無紀錄的理由" in guide
+    assert "repo 裡沒有寫下" in guide and "不是 AI 不知道" in guide
+    assert "問答框" in guide
+
+
+def test_alice_guide_says_yellow_is_not_a_warning(app_env):
+    guide = " ".join(i.value for i in run_app("alice").info)
+    assert "🟡" in guide and "不是警告" in guide
