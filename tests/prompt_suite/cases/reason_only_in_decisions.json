@@ -1,6 +1,6 @@
 {
   "name": "reason_only_in_decisions",
-  "description": "Issue #22 regression (Group 10 review A2): this repo at 89d69b6. Why the Streamlit app keeps its data in SQLite through store.py is written only in the DECISIONS entry 'MVP stack: Streamlit + SQLite'; a relation reason must cite it instead of 「無紀錄的理由」.",
+  "description": "Issue #22 regression (Group 10 review A2): this repo at 89d69b6, built by make_reason_only_in_decisions.py. Why the Streamlit app keeps its data in SQLite through store.py is written only in the DECISIONS entry 'MVP stack: Streamlit + SQLite'; a relation reason must cite it instead of 「無紀錄的理由」. Code steward entries must not be cited as reasons (over-citing check).",
   "snapshot": {
     "owner": "hank1101444",
     "repo": "husky_is_cute",
@@ -298,8 +298,16 @@
     "must_cite": [],
     "requires_no_reason": false,
     "must_not_contain": [],
-    "must_cite_in_reason": [
+    "must_cite_in_relation": [
       "DECISION:2026-11-23 — MVP stack: Streamlit + SQLite"
+    ],
+    "must_not_cite_in_reason": [
+      "DECISION:2026-09-21 — Initial code steward",
+      "DECISION:2026-11-23 — Code steward handoff: Hank → Tiffany",
+      "DECISION:2026-11-23 — Code steward handoff: Tiffany → ChingChingKao",
+      "DECISION:2026-11-23 — Code steward handoff: ChingChingKao → ShenChiaoHsuan",
+      "DECISION:2026-11-23 — Code steward handoff: ShenChiaoHsuan → TiffanyChen-tc",
+      "DECISION:2026-11-24 — Code steward handoff: TiffanyChen-tc → hank1101444"
     ]
   }
 }

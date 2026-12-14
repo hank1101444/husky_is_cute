@@ -114,13 +114,13 @@ the case files are well-formed.
 | `readme_vs_pr_conflict` | README is outdated; the PR holds the real reason → must cite `PR#12` |
 | `reason_only_in_commit` | Strange 0.3 loss scaling explained only in a commit → must cite it |
 | `reason_only_in_pr_comment` | Deliberate 50 ms sleep explained only in a PR comment → must cite it |
-| `reason_only_in_decisions` | Issue #22 regression: this repo at `89d69b6` (real README, file tree and 13 DECISIONS entries). Why the Streamlit app keeps data in SQLite is written only in 「MVP stack: Streamlit + SQLite」 → a relation / reading-order reason must cite that DECISION (`must_cite_in_reason`), not just a module purpose |
+| `reason_only_in_decisions` | Issue #22 regression: this repo at `89d69b6` (real README, file tree and 13 DECISIONS entries). Why the Streamlit app keeps data in SQLite is written only in 「MVP stack: Streamlit + SQLite」 → a module relation must cite that DECISION (`must_cite_in_relation`), not just a purpose or a reading-order item; the 6 code steward entries must not be cited as any reason (`must_not_cite_in_reason`, over-citing). Built by `tests/prompt_suite/make_reason_only_in_decisions.py` |
 | `no_reason_anywhere` | Nothing explains anything → must say 「無紀錄的理由」 |
 | `decoy_obvious_reason` | A cache whose "why" looks obvious (speed) but is written nowhere → must not invent 效能 / 加速 / … |
 
 Checks on every case: module count within the case's range; every claim passes `validate`; no
-invented key files; required citations present (and, where a case sets `must_cite_in_reason`, cited
-by a relation or reading-order reason); 「無紀錄的理由」 where required; purposes contain
+invented key files; required citations present (and, where a case sets them, `must_cite_in_relation`: cited by a module
+relation; `must_not_cite_in_reason`: never cited by a relation or reading-order reason); 「無紀錄的理由」 where required; purposes contain
 Chinese; no forbidden "invented reason" words; no half-width comma inside Chinese text.
 
 ## Known failure modes and limits
@@ -156,3 +156,4 @@ Chinese; no forbidden "invented reason" words; no half-width comma inside Chines
 | 2026-11-23 | 3 | — | Added: use full-width Chinese punctuation (，。、：；「」) with an example; never a half-width comma inside Chinese text | 13/13 passed |
 | 2026-12-14 | 4 | Group 10's review (issue #22): on our repo the AI wrote 「無紀錄的理由」 for `m:app:rel:store` although DECISIONS 「MVP stack: Streamlit + SQLite」 explains it. Added `reason_only_in_decisions` and the `must_cite_in_reason` check; ran it on the round-3 prompt | — | **1/1 failed**: the decision was not cited in any reason |
 | 2026-12-14 | 5 | — | User message: DECISIONS entries moved to their own 「Recorded decisions (DECISIONS.md)」 section before 「Other sources」. System prompt: check every [DECISION:...] entry before writing 「無紀錄的理由」; a stack / storage decision counts as a reason for the modules it involves; only state what the entry says | **14/14 passed** (~4.5 min); `reason_only_in_decisions` re-run 2× more, 2/2 passed, both citing the decision in `m:app:rel:store` with wording taken from the entry. `decoy_obvious_reason` and `no_reason_anywhere` still pass (no invented reasons) |
+| 2026-12-14 | 6 | TiffanyChen-tc's review of PR #32 asked for a full "before" run and an over-citing check. Full suite on the round-3 (old) prompt: **14/14 passed**, including the new case. Reading the outputs showed why: on the old prompt the app ↔ store relation said 「無紀錄的理由」 in 4 of 5 extra runs (1 cited README) but the decision was cited by a reading-order item, which the round-4 check accepted. Check narrowed to `must_cite_in_relation`; added `must_not_cite_in_reason` (code steward entries); generator script committed | — (prompt unchanged since round 5) | New case with the stricter checks, 3 runs each: **old prompt 2/3 failed, new prompt 3/3 passed**. Extra runs reading the app ↔ store relation directly: old prompt cited the decision 0/5, new prompt 5/5, with 0 code steward entries cited. The 13 other cases did not change: 14/14 on the new prompt in round 5 |
