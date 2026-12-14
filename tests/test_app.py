@@ -7,7 +7,7 @@ import pytest
 from streamlit.testing.v1 import AppTest
 
 from onboarding_map.mapper import MapperError, validate
-from onboarding_map.models import User
+from onboarding_map.models import DraftRelation, User
 from onboarding_map.store import Store
 
 APP = str(Path(__file__).resolve().parents[1] / "src" / "onboarding_map" / "app.py")
@@ -472,3 +472,118 @@ def test_unknown_map_in_url_falls_back_to_newest(seeded_flagged, bad):
     at.run()
     assert not at.exception
     assert at.sidebar.selectbox[0].value == seeded_flagged.map_id
+
+
+# Module relation graph (user-testing finding #2, DECISIONS.md "User testing findings"): participants
+# found the modules but not how data moves between them. The graph is drawn from the map's own
+# DraftRelation data, between 「從這裡開始」 and 「模組」; each node jumps to its module.
+DOT_ATTR = re.compile(r'(\w+)=(?:"((?:[^"\\]|\\.)*)"|([^\s,\]]+))')
+
+
+def _dot_attrs(text: str) -> dict[str, str]:
+    return {k: re.sub(r"\\(.)", r"\1", q) if q or not bare else bare for k, q, bare in DOT_ATTR.findall(text)}
+
+
+def _graphs(at: AppTest) -> list[str]:
+    return [g.proto.spec for g in at.main.get("graphviz_chart")]
+
+
+def _graph(at: AppTest) -> SimpleNamespace:
+    """Nodes (DOT id -> attributes) and edges (source label, target label, attributes) of the one graph."""
+    specs = _graphs(at)
+    assert len(specs) == 1
+    nodes, raw_edges = {}, []
+    for line in specs[0].splitlines():
+        edge = re.match(r'\s*"?(\w+)"?\s*->\s*"?(\w+)"?\s*\[(.*)\];?\s*$', line)
+        node = re.match(r'\s*"?(\w+)"?\s*\[(.*)\];?\s*$', line)
+        if edge:
+            raw_edges.append((edge[1], edge[2], _dot_attrs(edge[3])))
+        elif node and node[1] not in ("graph", "node", "edge"):
+            nodes[node[1]] = _dot_attrs(node[2])
+    edges = [(nodes[s]["label"], nodes[t]["label"], attrs) for s, t, attrs in raw_edges]
+    return SimpleNamespace(spec=specs[0], nodes=nodes, edges=edges)
+
+
+def _labels(graph: SimpleNamespace) -> list[str]:
+    return [attrs["label"] for attrs in graph.nodes.values()]
+
+
+@pytest.mark.parametrize("account", ["bob", "alice"])
+def test_relation_graph_sits_between_reading_order_and_modules(seeded_flagged, account):
+    at = run_app(account)
+    assert not at.exception
+    order = [
+        "reading" if n.type == "subheader" and n.value == "從這裡開始"
+        else "modules" if n.type == "subheader" and n.value == "模組"
+        else n.type
+        for n in at.main.children.values()
+    ]
+    assert order.index("reading") < order.index("graphviz_chart") < order.index("modules")
+
+
+@pytest.mark.parametrize("account", ["bob", "alice"])
+def test_relation_graph_nodes_and_edges_match_map(seeded_flagged, account):
+    graph = _graph(run_app(account))
+    assert _labels(graph) == ["入口模組", "處理模組"]
+    assert [(s, t) for s, t, _ in graph.edges] == [("入口模組", "處理模組")]
+    # Hovering the arrow shows the relation claim, i.e. its reason.
+    assert graph.edges[0][2]["tooltip"] == "入口模組 ↔ 處理模組：a 呼叫 b 處理資料。"
+
+
+@pytest.mark.parametrize("account", ["bob", "alice"])
+def test_flagged_relation_is_not_drawn(seeded_flagged, account):
+    seeded_flagged.store.review_claim(seeded_flagged.map_id, "m:a:rel:b", "flag")
+    graph = _graph(run_app(account))
+    assert _labels(graph) == ["入口模組", "處理模組"]
+    assert graph.edges == []
+
+
+def test_relation_graph_nodes_jump_to_their_modules(seeded_flagged):
+    at = run_app("alice")
+    graph = _graph(at)
+    urls = [attrs["URL"] for attrs in graph.nodes.values()]
+    assert urls == [f"#{marker}" for marker, _ in _marker_then_expander(at)]
+    assert all(attrs.get("target") == "_self" for attrs in graph.nodes.values())
+
+
+def test_relation_edge_style_follows_claim_status(seeded_flagged):
+    assert _graph(run_app()).edges[0][2].get("style") == "dashed"  # 🟡 inferred
+    seeded_flagged.store.review_claim(seeded_flagged.map_id, "m:a:rel:b", "confirm")
+    assert _graph(run_app()).edges[0][2].get("style") == "solid"  # ✅ verified
+
+
+def test_relation_graph_uses_edited_relation_text(seeded_flagged):
+    seeded_flagged.store.review_claim(seeded_flagged.map_id, "m:a:rel:b", "edit", "a 把輸入交給 b。")
+    assert _graph(run_app("alice")).edges[0][2]["tooltip"] == "a 把輸入交給 b。"
+
+
+@pytest.fixture
+def seeded_graph_edge_cases(app_env, snap, good_draft):
+    """Relations the mapper marks invalid (unknown target, self) and names that need DOT escaping."""
+    a, b = good_draft.modules
+    rels = [
+        DraftRelation(target_module_id="b", reason="a 呼叫 b。", source_ids=["PR#1"]),
+        DraftRelation(target_module_id="ghost", reason="不存在的模組。", source_ids=["PR#1"]),
+        DraftRelation(target_module_id="a", reason="自己指向自己。", source_ids=["PR#1"]),
+    ]
+    modules = [
+        a.model_copy(update={"name": 'say "hi" \\ <b>', "relations": rels}),
+        b.model_copy(update={"relations": [DraftRelation(target_module_id="a", reason="b 回傳給 a。",
+                                                          source_ids=["PR#1"])]}),
+    ]
+    draft = good_draft.model_copy(update={"modules": modules})
+    Store(app_env).save_map(snap, draft, validate(draft, snap))
+
+
+def test_relation_graph_skips_unknown_and_self_targets(seeded_graph_edge_cases):
+    graph = _graph(run_app())
+    assert _labels(graph) == ['say "hi" \\ <b>', "處理模組"]  # quotes and backslash escaped, read back intact
+    assert [(s, t) for s, t, _ in graph.edges] == [('say "hi" \\ <b>', "處理模組"), ("處理模組", 'say "hi" \\ <b>')]
+
+
+def test_no_relation_graph_without_modules(app_env, snap, good_draft):
+    draft = good_draft.model_copy(update={"modules": []})
+    Store(app_env).save_map(snap, draft, validate(draft, snap))
+    at = run_app()
+    assert not at.exception
+    assert _graphs(at) == []
