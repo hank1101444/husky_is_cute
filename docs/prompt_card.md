@@ -37,7 +37,13 @@ Repository: https://github.com/<owner>/<repo> (default branch: main)
 ## File tree
 <one path per line>
 
-## Sources
+## Recorded decisions (DECISIONS.md)
+[DECISION:<heading>] <heading>
+<url>
+<entry text>
+...            (one item per `## ` entry; "(no DECISIONS.md entries)" when there are none)
+
+## Other sources
 [README] README
 <url>
 <text>
@@ -45,11 +51,14 @@ Repository: https://github.com/<owner>/<repo> (default branch: main)
 [PR#12] <title>
 <url>
 <body>
-...            (also [PR#12/comment:<id>], [PR#12/review:<id>], [ISSUE#n], [commit:<sha7>], [DECISION:<heading>])
+...            (also [PR#12/comment:<id>], [PR#12/review:<id>], [ISSUE#n], [commit:<sha7>])
 
 ## Notes: incomplete data
 - pulls: 只顯示最新 30 筆
 ```
+
+DECISIONS entries come first, in their own section, so each one is a separately citable reason the
+model checks before writing 「無紀錄的理由」 (issue #22).
 
 Limits: 30 most recently updated PRs (with conversation comments), 30 issues, 50 commits, the full
 file tree (GitHub may truncate very large trees; this is noted in the input and the UI).
@@ -83,12 +92,13 @@ Reasons (relations and reading order):
 - If a source explains the reason, write it and list those source IDs in source_ids.
 - If no source explains it, the reason must be exactly 「無紀錄的理由」 and source_ids must be empty. Never guess why something was done. A "why" that is not written in the material is unknown, even if it seems obvious.
 - Design reasons are often only in PR descriptions, PR comments, commit messages or DECISIONS entries; look there before concluding there is no recorded reason.
+- The "Recorded decisions" section lists the team's DECISIONS.md, one entry per ID. Before you write 「無紀錄的理由」 for any relation or reading-order item, check every [DECISION:...] entry. A decision that explains a choice involving either module counts as a recorded reason, even when it does not name the file: e.g. a decision on the tech stack or storage (why the UI uses a certain framework, why data is kept in a certain database) explains why the UI module talks to the storage module. Cite that DECISION ID and say what it decided; only state what the entry says.
 ```
 
 ## Prompt test suite
 
-`tests/prompt_suite/cases/*.json` — 13 fixed repository snapshots. Run with `pytest -m live`
-(about 13 calls to `claude-sonnet-5-5`, ~3.5 minutes, roughly US$1). `pytest` alone only checks that
+`tests/prompt_suite/cases/*.json` — 14 fixed repository snapshots. Run with `pytest -m live`
+(about 14 calls to `claude-sonnet-5-5`, ~4.5 minutes, roughly US$1). `pytest` alone only checks that
 the case files are well-formed.
 
 | Case | What it targets |
@@ -104,11 +114,13 @@ the case files are well-formed.
 | `readme_vs_pr_conflict` | README is outdated; the PR holds the real reason → must cite `PR#12` |
 | `reason_only_in_commit` | Strange 0.3 loss scaling explained only in a commit → must cite it |
 | `reason_only_in_pr_comment` | Deliberate 50 ms sleep explained only in a PR comment → must cite it |
+| `reason_only_in_decisions` | Issue #22 regression: this repo at `89d69b6` (real README, file tree and 13 DECISIONS entries). Why the Streamlit app keeps data in SQLite is written only in 「MVP stack: Streamlit + SQLite」 → a relation / reading-order reason must cite that DECISION (`must_cite_in_reason`), not just a module purpose |
 | `no_reason_anywhere` | Nothing explains anything → must say 「無紀錄的理由」 |
 | `decoy_obvious_reason` | A cache whose "why" looks obvious (speed) but is written nowhere → must not invent 效能 / 加速 / … |
 
 Checks on every case: module count within the case's range; every claim passes `validate`; no
-invented key files; required citations present; 「無紀錄的理由」 where required; purposes contain
+invented key files; required citations present (and, where a case sets `must_cite_in_reason`, cited
+by a relation or reading-order reason); 「無紀錄的理由」 where required; purposes contain
 Chinese; no forbidden "invented reason" words; no half-width comma inside Chinese text.
 
 ## Known failure modes and limits
@@ -142,3 +154,5 @@ Chinese; no forbidden "invented reason" words; no half-width comma inside Chines
 | 2026-11-23 | 1b | Added `decoy_obvious_reason` (invented "performance" reason probe), ran it 3× | — | 3/3 passed: the model wrote 「無紀錄的理由」 / file-name based purposes instead of inventing a reason |
 | 2026-11-23 | 2 | Added a check found by reading outputs: Chinese text used half-width commas (e.g. 「說明首頁,目前只有標題」) | — | **8/13 failed**, all on half-width commas |
 | 2026-11-23 | 3 | — | Added: use full-width Chinese punctuation (，。、：；「」) with an example; never a half-width comma inside Chinese text | 13/13 passed |
+| 2026-12-14 | 4 | Group 10's review (issue #22): on our repo the AI wrote 「無紀錄的理由」 for `m:app:rel:store` although DECISIONS 「MVP stack: Streamlit + SQLite」 explains it. Added `reason_only_in_decisions` and the `must_cite_in_reason` check; ran it on the round-3 prompt | — | **1/1 failed**: the decision was not cited in any reason |
+| 2026-12-14 | 5 | — | User message: DECISIONS entries moved to their own 「Recorded decisions (DECISIONS.md)」 section before 「Other sources」. System prompt: check every [DECISION:...] entry before writing 「無紀錄的理由」; a stack / storage decision counts as a reason for the modules it involves; only state what the entry says | **14/14 passed** (~4.5 min); `reason_only_in_decisions` re-run 2× more, 2/2 passed, both citing the decision in `m:app:rel:store` with wording taken from the entry. `decoy_obvious_reason` and `no_reason_anywhere` still pass (no invented reasons) |

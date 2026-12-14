@@ -133,3 +133,45 @@ def test_guessed_reason_is_not_treated_as_no_reason(snap, good_draft, kind, reas
     claim_id = _set_reason(good_draft, kind, reason, [])
     c = claim(validate(good_draft, snap), claim_id)
     assert c.problems == ["理由沒有附上來源"]
+
+
+# Issue #22: DECISIONS.md entries get their own section in the user message, ahead of the other
+# sources, so each decision is a separately citable reason the model checks first.
+DECISIONS_HEADING = "## Recorded decisions (DECISIONS.md)"
+
+
+def _with_decisions(snap):
+    from onboarding_map.models import SourceItem
+    snap.sources += [
+        SourceItem(id="DECISION:2026-11-23 — MVP stack: Streamlit + SQLite", type="decision",
+                   title="2026-11-23 — MVP stack: Streamlit + SQLite", url="https://github.com/o/r/blob/main/DECISIONS.md",
+                   text="**Why:** Python only and the fastest path to a working demo."),
+        SourceItem(id="DECISION:2026-11-23 — Map language", type="decision", title="2026-11-23 — Map language",
+                   url="https://github.com/o/r/blob/main/DECISIONS.md", text="**Why:** Our users are Taiwanese."),
+    ]
+    return snap
+
+
+def test_user_prompt_puts_decisions_in_their_own_section_first(snap):
+    p = build_user_prompt(_with_decisions(snap))
+    assert DECISIONS_HEADING in p
+    start = p.index(DECISIONS_HEADING)
+    other = p.index("## Other sources")
+    section = p[start:other]
+    assert "[DECISION:2026-11-23 — MVP stack: Streamlit + SQLite]" in section
+    assert "Python only and the fastest path to a working demo." in section
+    assert "[DECISION:2026-11-23 — Map language]" in section
+    assert "[PR#1]" not in section and "[README]" not in section
+    assert "[PR#1]" in p[other:] and "[README]" in p[other:]
+
+
+def test_user_prompt_without_decisions_says_none_recorded(snap):
+    p = build_user_prompt(snap)
+    assert p.index(DECISIONS_HEADING) < p.index("## Other sources")
+    assert "(no DECISIONS.md entries)" in p
+    assert "[PR#1]" in p and "[README]" in p
+
+
+def test_system_prompt_requires_checking_every_decision_before_no_reason():
+    assert "Recorded decisions" in SYSTEM_PROMPT
+    assert "every [DECISION:" in SYSTEM_PROMPT

@@ -85,7 +85,7 @@ is sample data, not a live Claude result. Reviewing, asking and answering work a
 
 ```bash
 pytest              # offline tests (no network, no cost)
-pytest -m live      # prompt test suite: 13 cases against the real Claude API (~3.5 min, roughly US$1)
+pytest -m live      # prompt test suite: 14 cases against the real Claude API (~4.5 min, roughly US$1)
 ```
 
 Run `pytest -m live` after any change to `src/onboarding_map/prompts.py`, and record the result in

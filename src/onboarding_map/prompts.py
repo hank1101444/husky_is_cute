@@ -42,18 +42,36 @@ empty. Never guess why something was done. A "why" that is not written in the ma
 unknown, even if it seems obvious.
 - Design reasons are often only in PR descriptions, PR comments, commit messages or DECISIONS \
 entries; look there before concluding there is no recorded reason.
+- The "Recorded decisions" section lists the team's DECISIONS.md, one entry per ID. Before you \
+write 「{NO_REASON}」 for any relation or reading-order item, check every [DECISION:...] entry. A \
+decision that explains a choice involving either module counts as a recorded reason, even when it \
+does not name the file: e.g. a decision on the tech stack or storage (why the UI uses a certain \
+framework, why data is kept in a certain database) explains why the UI module talks to the \
+storage module. Cite that DECISION ID and say what it decided; only state what the entry says.
 """
 
 
 def build_user_prompt(snapshot: RepoSnapshot) -> str:
     parts = [f"Repository: {snapshot.url} (default branch: {snapshot.default_branch})", "", "## File tree"]
     parts.extend(snapshot.tree or ["(empty)"])
-    parts += ["", "## Sources"]
-    if not snapshot.sources:
-        parts.append("(none)")
-    for s in snapshot.sources:
-        parts += [f"[{s.id}] {s.title}", s.url, s.text.strip() or "(no text)", ""]
+    decisions = [s for s in snapshot.sources if s.type == "decision"]
+    others = [s for s in snapshot.sources if s.type != "decision"]
+    parts += ["", "## Recorded decisions (DECISIONS.md)"]
+    if not decisions:
+        parts += ["(no DECISIONS.md entries)", ""]
+    parts += _source_lines(decisions)
+    parts += ["## Other sources"]
+    if not others:
+        parts += ["(none)", ""]
+    parts += _source_lines(others)
     if snapshot.truncation:
         parts += ["## Notes: incomplete data"]
         parts.extend(f"- {kind}: {note}" for kind, note in snapshot.truncation.items())
     return "\n".join(parts)
+
+
+def _source_lines(sources) -> list[str]:
+    lines: list[str] = []
+    for s in sources:
+        lines += [f"[{s.id}] {s.title}", s.url, s.text.strip() or "(no text)", ""]
+    return lines
