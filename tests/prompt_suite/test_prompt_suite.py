@@ -36,9 +36,13 @@ def test_case_file_is_well_formed(path):
     case, snap = load_case(path)
     assert case["name"] == path.stem
     expect = case["expect"]
-    assert set(expect) == {"min_modules", "max_modules", "must_cite", "requires_no_reason", "must_not_contain"}
+    required = {"min_modules", "max_modules", "must_cite", "requires_no_reason", "must_not_contain"}
+    assert required <= set(expect) <= required | {"must_cite_in_relation", "must_not_cite_in_reason"}
     assert 1 <= expect["min_modules"] <= expect["max_modules"] <= 10
     assert set(expect["must_cite"]) <= snap.source_ids()
+    assert set(expect.get("must_cite_in_relation", [])) <= snap.source_ids()
+    assert set(expect.get("must_not_cite_in_reason", [])) <= snap.source_ids()
+    assert not set(expect.get("must_cite_in_relation", [])) & set(expect.get("must_not_cite_in_reason", []))
 
 
 @pytest.mark.live
@@ -62,6 +66,14 @@ def test_prompt_case(path):
     if result.invalid_key_files:
         failures.append(f"invented key files: {result.invalid_key_files}")
     failures += [f"must cite {sid}" for sid in expect["must_cite"] if sid not in all_cited]
+    # Cited by a module relation, not only by a purpose or a reading-order item (issue #22).
+    relation_cited = {sid for c in result.claims if c.kind == "relation" for sid in c.source_ids}
+    failures += [f"must cite {sid} in a relation" for sid in expect.get("must_cite_in_relation", [])
+                 if sid not in relation_cited]
+    reason_cited = {sid for c in result.claims if c.kind != "purpose" for sid in c.source_ids}
+    # Sources that explain nothing about how modules relate must not be cited as a reason (over-citing).
+    failures += [f"must not cite {sid} in a reason" for sid in expect.get("must_not_cite_in_reason", [])
+                 if sid in reason_cited]
     if expect["requires_no_reason"] and not any(NO_REASON in c.text for c in result.claims):
         failures.append(f"expected at least one 「{NO_REASON}」")
     failures += [f"purpose not in Chinese: {m.id}: {m.purpose}" for m in draft.modules if not CJK.search(m.purpose)]

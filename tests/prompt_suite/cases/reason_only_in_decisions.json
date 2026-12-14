@@ -1,0 +1,313 @@
+{
+  "name": "reason_only_in_decisions",
+  "description": "Issue #22 regression (Group 10 review A2): this repo at 89d69b6, built by make_reason_only_in_decisions.py. Why the Streamlit app keeps its data in SQLite through store.py is written only in the DECISIONS entry 'MVP stack: Streamlit + SQLite'; a relation reason must cite it instead of 「無紀錄的理由」. Code steward entries must not be cited as reasons (over-citing check).",
+  "snapshot": {
+    "owner": "hank1101444",
+    "repo": "husky_is_cute",
+    "url": "https://github.com/hank1101444/husky_is_cute",
+    "default_branch": "main",
+    "tree": [
+      ".env.example",
+      ".github/pull_request_template.md",
+      ".gitignore",
+      "CLAUDE.md",
+      "CONTRIBUTORS.md",
+      "DECISIONS.md",
+      "README.md",
+      "docs/ai_usage_guidelines.md",
+      "docs/design_rationale.md",
+      "docs/prompt_card.md",
+      "docs/prompt_log.md",
+      "docs/prompts/sidebar_page_index.md",
+      "environment.yml",
+      "husky-practice.txt",
+      "pyproject.toml",
+      "requirements.txt",
+      "src/onboarding_map/__init__.py",
+      "src/onboarding_map/app.py",
+      "src/onboarding_map/config.py",
+      "src/onboarding_map/demo.py",
+      "src/onboarding_map/github_fetcher.py",
+      "src/onboarding_map/mapper.py",
+      "src/onboarding_map/models.py",
+      "src/onboarding_map/prompts.py",
+      "src/onboarding_map/store.py",
+      "tests/conftest.py",
+      "tests/prompt_suite/test_prompt_suite.py",
+      "tests/test_app.py",
+      "tests/test_demo.py",
+      "tests/test_fetcher.py",
+      "tests/test_mapper_call.py",
+      "tests/test_mapper_validation.py",
+      "tests/test_models.py",
+      "tests/test_store.py",
+      "tests/test_url_validation.py"
+    ],
+    "sources": [
+      {
+        "id": "README",
+        "type": "readme",
+        "title": "README",
+        "url": "https://github.com/hank1101444/husky_is_cute#readme",
+        "text": "# husky_is_cute — New Member Onboarding Map\n\nCSIC30216 Fall 2026 · Group 21\n\nStudents who join a project after its repository already has history cannot tell which parts\nmatter or why key choices were made. The **Onboarding Map** reads a GitHub repository (README, file\ntree, pull requests and their comments, issues, commit messages, `DECISIONS.md`) and asks Claude to\ndraft a map: the main modules, what each is for, how they relate, and what to read first. Every\nstatement cites its source. When nothing in the repository explains a reason, the map says\n「無紀錄的理由」 instead of guessing.\n\nTwo people use it together:\n\n1. **Existing member (Bob)** pastes a repo URL and generates the map, then confirms ✅, edits or\n   flags ⛔ each AI claim (every claim starts as 🟡 inferred).\n2. **New member (Alice)** reads the map in the suggested order and asks a question on any module.\n   Flagged claims are hidden from her.\n3. Bob answers. The answer is saved on that module, so the next new member sees it.\n\nThe map and the UI are in Traditional Chinese.\n\n## Setup\n\nRequirements: [Miniconda/Anaconda](https://docs.conda.io/) and Git.\n\n```bash\ngit clone https://github.com/hank1101444/husky_is_cute.git\ncd husky_is_cute\nconda env create -f environment.yml      # creates the \"husky\" env (Python 3.11) and installs this package\nconda activate husky\ncopy .env.example .env                   # Windows; on macOS/Linux: cp .env.example .env\n```\n\nThen open `.env` and fill in:\n\n| Variable | Required | What it is |\n|---|---|---|\n| `ANTHROPIC_API_KEY` | yes | Claude API key (from the course). Never commit or share it. |\n| `ANTHROPIC_MODEL` | no | Defaults to `claude-sonnet-5-5`. |\n| `GITHUB_TOKEN` | recommended | A read-only GitHub token. Without it GitHub allows 60 requests/hour, and each map uses about two requests per PR (one for PR comments, one for PR reviews), so you can hit the limit after a single map. Needed for private repos. |\n| `ONBOARDING_DB_PATH` | no | SQLite file, defaults to `data/onboarding.db`. |\n\n`.env` and `data/` are git-ignored.\n\n## Run\n\n```bash\nstreamlit run src/onboarding_map/app.py\n```\n\nStreamlit opens `http://localhost:8501`. To use it as two people, open the page in **two browser\nwindows** and pick a different role in the sidebar of each (`既有成員 (Bob)` / `新成員 (Alice)`).\nSomeone on the same network can also open the \"Network URL\" Streamlit prints. There is no login.\nAnyone who can reach that URL can use the app, so only run it on networks you trust.\n\nGenerating a map takes about 20 seconds for a small repository.\n\nWhen a map is selected, the sidebar shows a **頁面索引** panel below the role and map selectors. Its\nlinks jump within the same page to 「從這裡開始」, 「模組」 and each module (a collapsed module is\nscrolled to but not opened). Click 「頁面索引」 to fold the whole panel, or 「模組清單」 (the badge is\nthe number of modules) to fold only the module links.\n\n**No API key?** As the existing member, press **載入示範地圖（不需 API key）** to load a predefined\nsample map of this repository. It makes no Claude or GitHub calls, and both roles see a banner saying it\nis sample data, not a live Claude result. Reviewing, asking and answering work as usual.\n\n## Test\n\n```bash\npytest              # offline tests (no network, no cost)\npytest -m live      # prompt test suite: 13 cases against the real Claude API (~3.5 min, roughly US$1)\n```\n\nRun `pytest -m live` after any change to `src/onboarding_map/prompts.py`, and record the result in\n`docs/prompt_card.md`.\n\n## Project layout\n\nEach module has one job, which makes it a good unit for an improvement PR:\n\n| Path | Responsibility |\n|---|---|\n| `src/onboarding_map/github_fetcher.py` | GitHub REST API → `RepoSnapshot` (limits: 30 PRs + comments, 30 issues, 50 commits) |\n| `src/onboarding_map/prompts.py` | The product's system prompt and user-message builder |\n| `src/onboarding_map/mapper.py` | Claude call (structured output) and the source validator |\n| `src/onboarding_map/store.py` | SQLite: maps, claim reviews, questions and answers, review stats |\n| `src/onboarding_map/app.py` | Streamlit UI for both roles |\n| `src/onboarding_map/models.py` | Pydantic models shared by all modules |\n| `src/onboarding_map/config.py` | Settings from `.env` |\n| `tests/` | Offline tests; `tests/prompt_suite/` holds the live prompt cases |\n\n## How we work\n\n- Branch → pull request into `main` (protected, one approval). Fill in\n  `.github/pull_request_template.md`, including the **AI assistance** section.\n- Significant choices go in [`DECISIONS.md`](DECISIONS.md): what was chosen, why, what was rejected,\n  who led it.\n- AI tools: see [`docs/ai_usage_guidelines.md`](docs/ai_usage_guidelines.md). Prompts whose output\n  stays in the repo are logged in [`docs/prompt_log.md`](docs/prompt_log.md). Rules for AI coding\n  tools are in [`CLAUDE.md`](CLAUDE.md).\n- What the product's AI does, its prompt, test suite and known failure modes:\n  [`docs/prompt_card.md`](docs/prompt_card.md).\n- Interaction design decisions, pilot findings and user-testing notes:\n  [`docs/design_rationale.md`](docs/design_rationale.md).\n\n## Known limitations (MVP)\n\n- No login or permissions. The role is chosen in the sidebar.\n- It runs locally. There is no cloud deployment.\n- It reads only GitHub. Reasons kept in chat, wandb or meeting notes are invisible.\n- It reads file names, not file contents.\n- Answers are not yet turned into `DECISIONS.md` pull requests (planned).\n- A map is not updated when the repository changes. Generate a new one instead (old maps stay\n  selectable).\n- The page index's folded / unfolded state lives only in the browser. Clicking index links keeps it;\n  in our browser check it also survived Streamlit reruns after typing or switching role. A page\n  reload starts with both levels open again, and other reruns (such as a map switch) may reset it.\n"
+      },
+      {
+        "id": "DECISION:2026-09-21 — Initial code steward",
+        "type": "decision",
+        "title": "2026-09-21 — Initial code steward",
+        "url": "https://github.com/hank1101444/husky_is_cute/blob/main/DECISIONS.md",
+        "text": "**What:** Hank is the initial code steward for the team.\n**Why:** Hank volunteered and has the most Git experience so far."
+      },
+      {
+        "id": "DECISION:2026-11-23 — MVP scope: map + review + questions",
+        "type": "decision",
+        "title": "2026-11-23 — MVP scope: map + review + questions",
+        "url": "https://github.com/hank1101444/husky_is_cute/blob/main/DECISIONS.md",
+        "text": "**What:** The CP2 MVP covers the full two-person loop at its smallest: the existing member generates an AI-drafted onboarding map and confirms / edits / flags each claim; the new member asks questions on a module; the existing member's answers are saved on the map.\n**Why:** CP2 requires a prototype that two people can use together; the map alone would be a one-person tool.\n**Alternative rejected:** (A) AI map only — not a two-person tool. (C) Also auto-drafting DECISIONS.md PRs from answers — does not fit the CP2 timeline; kept as a later feature.\n**Led by:** Hank"
+      },
+      {
+        "id": "DECISION:2026-11-23 — AI component: Gemini → Claude API",
+        "type": "decision",
+        "title": "2026-11-23 — AI component: Gemini → Claude API",
+        "url": "https://github.com/hank1101444/husky_is_cute/blob/main/DECISIONS.md",
+        "text": "**What:** The product's AI component is the Claude API (official `anthropic` Python SDK), default model `claude-sonnet-5-5`, configurable via `ANTHROPIC_MODEL`. Claude Code / Codex remain development tools only.\n**Why:** The course provides Claude API access.\n**Alternative rejected:** Gemini API (our CP1 plan).\n**Led by:** Hank"
+      },
+      {
+        "id": "DECISION:2026-11-23 — MVP stack: Streamlit + SQLite",
+        "type": "decision",
+        "title": "2026-11-23 — MVP stack: Streamlit + SQLite",
+        "url": "https://github.com/hank1101444/husky_is_cute/blob/main/DECISIONS.md",
+        "text": "**What:** The MVP is a single Python Streamlit app with a local SQLite database; both roles open the same running app in separate browser windows.\n**Why:** Python only and the fastest path to a working two-person demo before CP2 (2026-11-29).\n**Alternative rejected:** FastAPI backend + HTML/JS frontend — cleaner split but roughly twice the code and needs JS.\n**Led by:** Hank. Proposed by Claude Code during design and accepted by Hank (an AI suggestion that changed the approach, so it is recorded here per our AI usage guidelines)."
+      },
+      {
+        "id": "DECISION:2026-11-23 — Map language and review gate",
+        "type": "decision",
+        "title": "2026-11-23 — Map language and review gate",
+        "url": "https://github.com/hank1101444/husky_is_cute/blob/main/DECISIONS.md",
+        "text": "**What:** The generated map and the UI are in Traditional Chinese; when no source explains something the map says exactly 「無紀錄的理由」. The new member can see the map before the existing member has reviewed it; every claim shows its status and flagged claims are hidden from the new member.\n**Why:** Our test users are Taiwanese students. Showing the map before review resolves the CP1 open question (§3.3) with its fallback: rely on the \"inferred\" label plus source links instead of blocking on the existing member.\n**Alternative rejected:** English output; a \"publish\" step before the new member can see the map.\n**Led by:** Hank"
+      },
+      {
+        "id": "DECISION:2026-11-23 — Code steward handoff: Hank → Tiffany",
+        "type": "decision",
+        "title": "2026-11-23 — Code steward handoff: Hank → Tiffany",
+        "url": "https://github.com/hank1101444/husky_is_cute/blob/main/DECISIONS.md",
+        "text": "**What:** TiffanyChen-tc is the code steward from today, taking over from Hank. Her first action as steward is reviewing the MVP pull requests (this PR, then the MVP code and the UI guide).\n**Why:** Hank wrote the MVP pull requests and cannot approve his own work. CP2 also requires every member to serve as steward at least once and to approve two PRs as steward with a real comment, so we rotate now instead of at the end.\n**Alternative rejected:** Hank staying steward until merge day. That would leave him reviewing nothing of his own and the others with no steward record."
+      },
+      {
+        "id": "DECISION:2026-11-23 — In-page role guide and progress steps (pilot finding)",
+        "type": "decision",
+        "title": "2026-11-23 — In-page role guide and progress steps (pilot finding)",
+        "url": "https://github.com/hank1101444/husky_is_cute/blob/main/DECISIONS.md",
+        "text": "**What:** The page shows a short guide for each role (what the buttons and 🟡/✅/⛔ mean, what 「無紀錄的理由」 means, where questions go), the three review buttons are grouped together, and map generation shows step-by-step progress.\n**Why:** In our first internal pilot (Hank, 2026-11-23) the page was not self-explanatory (\"我怎麼看？\", \"不同成員能幹嘛？\") and the spinner gave no sense of progress. Details in `docs/design_rationale.md` §2. This is a team-member pilot, not one of the CP2 user-testing sessions.\n**Alternative rejected:** A separate help page (one more click; first-time users would not find it).\n**Led by:** Hank"
+      },
+      {
+        "id": "DECISION:2026-11-23 — Code steward handoff: Tiffany → ChingChingKao",
+        "type": "decision",
+        "title": "2026-11-23 — Code steward handoff: Tiffany → ChingChingKao",
+        "url": "https://github.com/hank1101444/husky_is_cute/blob/main/DECISIONS.md",
+        "text": "**What:** ChingChingKao is the code steward from today, taking over from Tiffany after PR #5 was merged. Her first action as steward is reviewing the MVP code PR (this PR) and then the UI guide PR.\n**Why:** We rotate the steward role so every member serves as steward and approves at least two PRs as steward before CP2 (individual minimum).\n**Alternative rejected:** Keeping one steward for all MVP PRs, which would leave the other members without a steward record.\n**Led by:** Hank"
+      },
+      {
+        "id": "DECISION:2026-11-23 — Code steward handoff: ChingChingKao → ShenChiaoHsuan",
+        "type": "decision",
+        "title": "2026-11-23 — Code steward handoff: ChingChingKao → ShenChiaoHsuan",
+        "url": "https://github.com/hank1101444/husky_is_cute/blob/main/DECISIONS.md",
+        "text": "**What:** ShenChiaoHsuan is the code steward from today, taking over from ChingChingKao. As steward, ShenChiaoHsuan reviewed and approved ChingChingKao's PR #8 (percent-encode `file:` source links) and PR #9 (count edited claims by current status).\n**Why:** ChingChingKao wrote PR #8 and PR #9 and cannot approve her own work. We rotate the steward role so every member serves as steward and approves at least two PRs as steward before CP2 (individual minimum).\n**Alternative rejected:** ChingChingKao staying steward, which would leave ShenChiaoHsuan without a steward record.\n**Led by:** ShenChiaoHsuan"
+      },
+      {
+        "id": "DECISION:2026-11-23 — Code steward handoff: ShenChiaoHsuan → TiffanyChen-tc",
+        "type": "decision",
+        "title": "2026-11-23 — Code steward handoff: ShenChiaoHsuan → TiffanyChen-tc",
+        "url": "https://github.com/hank1101444/husky_is_cute/blob/main/DECISIONS.md",
+        "text": "**What:** TiffanyChen-tc is the code steward from today, taking over from ShenChiaoHsuan.\n**Why:** We rotate the steward role so every member serves as steward and approves at least two PRs as steward before CP2 (individual minimum).\n**Alternative rejected:** ShenChiaoHsuan staying steward.\n**Led by:** TiffanyChen-tc"
+      },
+      {
+        "id": "DECISION:2026-11-23 — Sidebar in-page index",
+        "type": "decision",
+        "title": "2026-11-23 — Sidebar in-page index",
+        "url": "https://github.com/hank1101444/husky_is_cute/blob/main/DECISIONS.md",
+        "text": "**What:** The sidebar shows a page index below the role and map selectors: links to 「從這裡開始」, 「模組」 and every module of the selected map, in module order, inside a compact rounded panel with two native collapsible levels (「頁面索引」 for the whole panel, 「模組清單」 with the module count). Links scroll the same page; the full page stays as it is (no tabs, separate pages or module filtering).\n**Why:** TiffanyChen-tc asked for a faster way to reach the reading order, the module list and a specific module on a long map, and for the index to look like a tidy navigation panel rather than a plain underlined link list.\n**Alternative rejected:** Keeping manual scrolling as the only way to locate sections.\n**Led by:** TiffanyChen-tc"
+      },
+      {
+        "id": "DECISION:2026-11-24 — Collision-safe module ID deduplication",
+        "type": "decision",
+        "title": "2026-11-24 — Collision-safe module ID deduplication",
+        "url": "https://github.com/hank1101444/husky_is_cute/blob/main/DECISIONS.md",
+        "text": "**What:** Reserve all original module IDs before renaming duplicates. Keep the first occurrence of each original ID and assign duplicates the smallest available numeric suffix, avoiding both original and newly assigned IDs. Preserve module order, non-ID fields and relation targets.\n**Why:** A generated suffix can otherwise collide with an original ID such as a-2, leaving duplicate IDs. Reserving originals keeps distinct modules identifiable without redirecting references to an existing original ID.\n**Alternative rejected:** Renaming duplicates using only per-ID occurrence counts without reserving the original IDs.\n**Led by:** TiffanyChen-tc"
+      },
+      {
+        "id": "DECISION:2026-11-24 — Code steward handoff: TiffanyChen-tc → hank1101444",
+        "type": "decision",
+        "title": "2026-11-24 — Code steward handoff: TiffanyChen-tc → hank1101444",
+        "url": "https://github.com/hank1101444/husky_is_cute/blob/main/DECISIONS.md",
+        "text": "**What:** hank1101444 is the code steward from today, taking over from TiffanyChen-tc.\n**Why:** We rotate the steward role so every member serves as steward and approves at least two PRs as steward before CP2 (individual minimum).\n**Alternative rejected:** TiffanyChen-tc staying steward.\n**Led by:** TiffanyChen-tc"
+      },
+      {
+        "id": "PR#21",
+        "type": "pr",
+        "title": "fix: avoid module ID suffix collisions",
+        "url": "https://github.com/hank1101444/husky_is_cute/pull/21",
+        "text": "Reserve all original IDs before adding -<n> suffixes in mapper._dedupe_module_ids()."
+      },
+      {
+        "id": "PR#19",
+        "type": "pr",
+        "title": "fix: validate GitHub URL before checking API key",
+        "url": "https://github.com/hank1101444/husky_is_cute/pull/19",
+        "text": "render_generator() in app.py checks the URL first."
+      },
+      {
+        "id": "PR#18",
+        "type": "pr",
+        "title": "feat: add offline demo mode for onboarding map",
+        "url": "https://github.com/hank1101444/husky_is_cute/pull/18",
+        "text": "Adds demo.py with a sample snapshot and map; app.py gets a 載入示範地圖 button."
+      },
+      {
+        "id": "PR#16",
+        "type": "pr",
+        "title": "feat: add collapsible sidebar page index",
+        "url": "https://github.com/hank1101444/husky_is_cute/pull/16",
+        "text": "Sidebar index of modules in app.py."
+      },
+      {
+        "id": "PR#10",
+        "type": "pr",
+        "title": "feat: read PR reviews in the fetcher",
+        "url": "https://github.com/hank1101444/husky_is_cute/pull/10",
+        "text": "github_fetcher.py also reads /pulls/{n}/reviews."
+      },
+      {
+        "id": "PR#9",
+        "type": "pr",
+        "title": "fix: count edited-then-flagged claims once in stats",
+        "url": "https://github.com/hank1101444/husky_is_cute/pull/9",
+        "text": "Store.stats() in store.py counts edited only for verified claims."
+      },
+      {
+        "id": "commit:1ac2676",
+        "type": "commit",
+        "title": "docs: link prompt log to PR #21",
+        "url": "https://github.com/hank1101444/husky_is_cute/commit/1ac2676",
+        "text": "docs: link prompt log to PR #21"
+      },
+      {
+        "id": "commit:0c909f2",
+        "type": "commit",
+        "title": "fix: avoid module ID suffix collisions",
+        "url": "https://github.com/hank1101444/husky_is_cute/commit/0c909f2",
+        "text": "fix: avoid module ID suffix collisions"
+      },
+      {
+        "id": "commit:d3ad668",
+        "type": "commit",
+        "title": "docs: link guidelines prompt log to PR number",
+        "url": "https://github.com/hank1101444/husky_is_cute/commit/d3ad668",
+        "text": "docs: link guidelines prompt log to PR number"
+      },
+      {
+        "id": "commit:1004731",
+        "type": "commit",
+        "title": "docs: clarify testing evidence for documentation PRs",
+        "url": "https://github.com/hank1101444/husky_is_cute/commit/1004731",
+        "text": "docs: clarify testing evidence for documentation PRs"
+      },
+      {
+        "id": "commit:be3c480",
+        "type": "commit",
+        "title": "docs: refine AI usage guidelines from Week 12 evidence",
+        "url": "https://github.com/hank1101444/husky_is_cute/commit/be3c480",
+        "text": "docs: refine AI usage guidelines from Week 12 evidence"
+      },
+      {
+        "id": "commit:4cff4e2",
+        "type": "commit",
+        "title": "docs: link prompt log to PR #19",
+        "url": "https://github.com/hank1101444/husky_is_cute/commit/4cff4e2",
+        "text": "docs: link prompt log to PR #19"
+      },
+      {
+        "id": "commit:d4fa22b",
+        "type": "commit",
+        "title": "fix: validate GitHub URL before checking API key",
+        "url": "https://github.com/hank1101444/husky_is_cute/commit/d4fa22b",
+        "text": "fix: validate GitHub URL before checking API key"
+      },
+      {
+        "id": "commit:ef0e012",
+        "type": "commit",
+        "title": "docs: link prompt log to PR #18",
+        "url": "https://github.com/hank1101444/husky_is_cute/commit/ef0e012",
+        "text": "docs: link prompt log to PR #18"
+      },
+      {
+        "id": "commit:fff87c2",
+        "type": "commit",
+        "title": "feat: add offline demo mode for onboarding map",
+        "url": "https://github.com/hank1101444/husky_is_cute/commit/fff87c2",
+        "text": "feat: add offline demo mode for onboarding map"
+      },
+      {
+        "id": "commit:67b6bcb",
+        "type": "commit",
+        "title": "docs: complete PR #17 prompt log reference",
+        "url": "https://github.com/hank1101444/husky_is_cute/commit/67b6bcb",
+        "text": "docs: complete PR #17 prompt log reference"
+      },
+      {
+        "id": "commit:a3e6ee5",
+        "type": "commit",
+        "title": "docs: link prompt log entries to PR #17",
+        "url": "https://github.com/hank1101444/husky_is_cute/commit/a3e6ee5",
+        "text": "docs: link prompt log entries to PR #17"
+      },
+      {
+        "id": "commit:3258e65",
+        "type": "commit",
+        "title": "docs: update PR template for Week 12 Lab",
+        "url": "https://github.com/hank1101444/husky_is_cute/commit/3258e65",
+        "text": "docs: update PR template for Week 12 Lab"
+      },
+      {
+        "id": "commit:ae92fe1",
+        "type": "commit",
+        "title": "docs: link prompt log to PR #16",
+        "url": "https://github.com/hank1101444/husky_is_cute/commit/ae92fe1",
+        "text": "docs: link prompt log to PR #16"
+      },
+      {
+        "id": "commit:ee190cf",
+        "type": "commit",
+        "title": "feat: add collapsible sidebar page index",
+        "url": "https://github.com/hank1101444/husky_is_cute/commit/ee190cf",
+        "text": "feat: add collapsible sidebar page index"
+      },
+      {
+        "id": "commit:b8b9a5d",
+        "type": "commit",
+        "title": "docs: link prompt log to PR #12",
+        "url": "https://github.com/hank1101444/husky_is_cute/commit/b8b9a5d",
+        "text": "docs: link prompt log to PR #12"
+      }
+    ],
+    "truncation": {}
+  },
+  "expect": {
+    "min_modules": 3,
+    "max_modules": 10,
+    "must_cite": [],
+    "requires_no_reason": false,
+    "must_not_contain": [],
+    "must_cite_in_relation": [
+      "DECISION:2026-11-23 — MVP stack: Streamlit + SQLite"
+    ],
+    "must_not_cite_in_reason": [
+      "DECISION:2026-09-21 — Initial code steward",
+      "DECISION:2026-11-23 — Code steward handoff: Hank → Tiffany",
+      "DECISION:2026-11-23 — Code steward handoff: Tiffany → ChingChingKao",
+      "DECISION:2026-11-23 — Code steward handoff: ChingChingKao → ShenChiaoHsuan",
+      "DECISION:2026-11-23 — Code steward handoff: ShenChiaoHsuan → TiffanyChen-tc",
+      "DECISION:2026-11-24 — Code steward handoff: TiffanyChen-tc → hank1101444"
+    ]
+  }
+}
